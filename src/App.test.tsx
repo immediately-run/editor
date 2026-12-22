@@ -275,3 +275,16 @@ describe("R3-804 — image overlay", () => {
     });
   });
 });
+
+describe("BOOT_SCAFFOLDING §3.5 — package.json is editable", () => {
+  it("opens package.json writable on a writable tree (no read-only note, editable surface)", async () => {
+    fs.available = true;
+    editorContext.openFiles = ["/package.json"];
+    editorContext.activeFile = "/package.json";
+    fs.files.set("/app/package.json", '{"name":"translate"}');
+    const { container } = render(<App />);
+    await screen.findByText(/translate/);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(container.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe("true");
+  });
+});
