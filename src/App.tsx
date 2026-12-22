@@ -19,7 +19,6 @@ import { CodeMirrorView } from "./editor/CodeMirrorView";
 import { ConflictBar } from "./chrome/ConflictBar";
 import { ImageOverlay } from "./chrome/ImageOverlay";
 import { Placeholder } from "./chrome/Placeholder";
-import { isRewrittenPath } from "./core/rewrittenPaths";
 import "./index.css";
 import "./App.css";
 
@@ -55,11 +54,11 @@ export default function App() {
   const imageActive =
     phase === "ready" && image.state !== "idle" && image.path === activeFile;
 
-  // A file Sandpack rewrites on every mount (e.g. package.json) is read-only — a
-  // user edit would be accepted then silently discarded (native CP-3 parity). So
-  // is a non-writable mount (an `ro` view / anonymous viewer).
-  const readOnly =
-    !writable || (activeFile != null && isRewrittenPath(activeFile));
+  // Read-only only on a non-writable mount (an `ro` view / anonymous viewer).
+  // package.json is an ordinary editable, committable file (BOOT_SCAFFOLDING_SPEC
+  // §3.5, 2026-12-22): the host keeps an edit across mounts and lists it in the
+  // contribute diff, so the old "regenerated on each run" carve-out is gone.
+  const readOnly = !writable;
 
   const conflict = buffer?.conflict ?? null;
   const errors = activeFile ? buildErrors : [];
@@ -83,9 +82,7 @@ export default function App() {
 
       {!imageActive && readOnly && phase === "ready" && !buffer?.vanished && (
         <div className="ed-readonly-note" role="note">
-          {writable
-            ? "Read-only — this file is regenerated on each run."
-            : "Read-only."}
+          Read-only.
         </div>
       )}
       {!imageActive && saveError && (
