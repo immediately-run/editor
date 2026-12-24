@@ -14,3 +14,15 @@ afterEach(() => {
 let objectUrlSeq = 0;
 URL.createObjectURL = () => `blob:mock-${++objectUrlSeq}`;
 URL.revokeObjectURL = () => {};
+
+// jsdom has no modal dialogs. These two do what the duplicate dialog relies on: `open`, and
+// a `close` event after the call. The focus trap, Escape and the returned focus are the
+// browser's own.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  if (!this.open) return;
+  this.open = false;
+  queueMicrotask(() => this.dispatchEvent(new Event('close')));
+};
