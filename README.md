@@ -32,6 +32,14 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
   never touched. A clean buffer re-reads silently. This is the code-integrity
   invariant: the editor anchors "Save to GitHub", so silent byte-substitution into the
   about-to-be-saved buffer is rejected (`src/core/buffer.ts`, threat M6).
+- **One document, one history.** Every load, silent reload and *take theirs* starts a new
+  document (`src/core/documentIdentity.ts`) with a new CodeMirror state, so undo never
+  reaches into another file and showing text is never mistaken for an edit. Theme, layout
+  and access changes keep the history. While the next file loads, an image covers the
+  pane, a conflict is open or the tree is withdrawn, nothing can change the text.
+- **Controls act through `DocumentCommands`** (`src/editor/documentCommands.ts`), which
+  gives a token for the document as it is now and refuses a command whose token is out of
+  date. Don't hand a control the `EditorView`.
 - **Active-file-vanished (§12.4).** A file deleted/renamed under the open buffer shows
   a "this file was removed" placeholder and is **never written back** (no
   resurrection).

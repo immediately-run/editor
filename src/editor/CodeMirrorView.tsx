@@ -1,11 +1,12 @@
 // The raw CodeMirror 6 surface (plan Phase 04 §4.0). A thin React wrapper that
-// owns an `EditorView` imperatively: it is created once and then *reconfigured*
-// (never recreated) as the active file, theme, read-only state, and diagnostics
-// change — so the user's local view-state (cursor, selection, undo history)
-// survives prop churn. Every keystroke updates the in-iframe state at 0 hops and
-// reports the new text up via `onChange`; persistence is debounced upstream.
+// owns an `EditorView` imperatively. The view is created once. Within one document it
+// is only *reconfigured* as theme, access and diagnostics change, so the user's cursor,
+// selection and undo history survive prop churn. A new document (`identity`) gets a new
+// editor STATE in the same view: undo must never reach into another file, and putting
+// text on screen is not an edit. Every keystroke updates the in-iframe state at 0 hops
+// and reports the new text up via `onChange`; persistence is debounced upstream.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { EditorState, Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
@@ -13,6 +14,12 @@ import { baseExtensions } from "./codemirrorSetup";
 import { languageExtension } from "./language";
 import { editorTheme } from "./theme";
 import { toCodeMirrorMarks, type SourceError } from "../core/diagnostics";
+import {
+  sameDocument,
+  type DocumentAccess,
+  type DocumentIdentity,
+} from "../core/documentIdentity";
+import type { DocumentCommands } from "./documentCommands";
 import type { HostTheme } from "@immediately-run/sdk";
 
 /** Path comparison that survives the leading-slash difference between the host's
@@ -22,17 +29,20 @@ const normalize = (p: string): string => (p.startsWith("/") ? p : `/${p}`);
 export interface CodeMirrorViewProps {
   /** Repo-relative path of the file being edited (drives language + diagnostics). */
   path: string;
-  /** The document text. A change to this that does NOT match the view's current
-   *  content triggers a full replace (file switch / external take-theirs); a
-   *  change that matches (the echo of the user's own edit) is a no-op. */
+  /** Which document `doc` is. The view takes `doc` when this changes and only then;
+   *  in between the view is ahead and `doc` is the echo of the user's own edits. */
+  identity: DocumentIdentity;
   doc: string;
-  readOnly: boolean;
+  access: DocumentAccess;
+  /** Kept up to date with this view, for the controls around it. */
+  commands: DocumentCommands;
   theme: HostTheme;
   /** Build errors for the active file (already filtered upstream is fine; this
    *  filters again by path defensively). */
   errors: SourceError[];
   /** R3-388 — a one-shot request to put the caret somewhere in this document, or
-   *  `null`. Applied once per `nonce`: two clicks on the SAME diagnostic must move
+   *  `null`. Withhold it while the document is not the active one: applying it uses
+   *  it up. Applied once per `nonce`: two clicks on the SAME diagnostic must move
    *  the caret twice, and every value between here and the host is de-duped, so the
    *  nonce is the only thing that makes a repeat distinguishable. `line`/`column` are
    *  1-indexed and are what the CALLER asked for — clamping to this document happens
@@ -49,8 +59,10 @@ export interface CodeMirrorViewProps {
 
 export function CodeMirrorView({
   path,
+  identity,
   doc,
-  readOnly,
+  access,
+  commands,
   theme,
   errors,
   selection,
@@ -60,87 +72,93 @@ export function CodeMirrorView({
   const view = useRef<EditorView | null>(null);
   // R3-388 — the caret request (nonce) this component has applied; see below.
   const lastAppliedNonce = useRef<number | null>(null);
-  const onChangeRef = useRef(onChange);
-  // Keep the latest onChange without re-creating the view (updated post-render).
-  useEffect(() => {
-    onChangeRef.current = onChange;
+  // The document the view shows.
+  const shown = useRef<DocumentIdentity | null>(null);
+  // The latest props, for the listener and for building a state (updated post-render).
+  const latest = useRef({ path, identity, doc, access, commands, theme, onChange });
+
+  // Layout effects throughout: the view has to follow a switch, a conflict or a lost
+  // grant in the same commit, before the browser can deliver another keystroke to it.
+  useLayoutEffect(() => {
+    latest.current = { path, identity, doc, access, commands, theme, onChange };
   });
 
   // Compartments let us reconfigure single facets without rebuilding the state.
-  const langC = useRef(new Compartment());
   const themeC = useRef(new Compartment());
-  const roC = useRef(new Compartment());
+  const accessC = useRef(new Compartment());
 
-  // Create the view once.
-  useEffect(() => {
+  // Create the view once. The document effect below fills it.
+  useLayoutEffect(() => {
     if (!host.current) return;
-    const updateListener = EditorView.updateListener.of((u) => {
-      if (u.docChanged) onChangeRef.current(u.state.doc.toString());
-    });
-    const state = EditorState.create({
-      doc,
-      extensions: [
-        baseExtensions,
-        langC.current.of(languageExtension(path)),
-        themeC.current.of(editorTheme(theme)),
-        roC.current.of(readOnlyExtension(readOnly)),
-        updateListener,
-      ],
-    });
-    const v = new EditorView({ state, parent: host.current });
+    const v = new EditorView({ parent: host.current });
     view.current = v;
+    shown.current = null;
     // A fresh view has applied nothing. The nonce ledger is a ref and outlives the
     // view under a StrictMode-style effect double-run (mount → cleanup → mount), so
     // without this reset the SECOND view — the one that stays on screen — would skip
     // a request the first, already-destroyed view had consumed.
     lastAppliedNonce.current = null;
     return () => {
+      latest.current.commands.hide(v);
       v.destroy();
       view.current = null;
     };
-    // Intentionally create-once; subsequent prop changes are handled by the
-    // reconfigure effects below so view-state survives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Replace the document only when the incoming text diverges from the view's
-  // current content — i.e. a file switch or an external take-theirs, never the
-  // echo of the user's own keystroke.
-  useEffect(() => {
+  // Show a document: a new state, hence an empty history, the caret at the start, and
+  // no transaction that could be mistaken for the user's edit.
+  useLayoutEffect(() => {
     const v = view.current;
-    if (!v) return;
-    if (doc !== v.state.doc.toString()) {
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: doc } });
-    }
-  }, [doc]);
+    if (!v || (shown.current && sameDocument(shown.current, identity))) return;
+    const now = latest.current;
+    const switched = shown.current?.epoch !== identity.epoch;
+    v.setState(
+      EditorState.create({
+        doc: now.doc,
+        extensions: [
+          baseExtensions,
+          languageExtension(now.path),
+          themeC.current.of(editorTheme(now.theme)),
+          accessC.current.of(accessExtension(now.access)),
+          // The last word on edits, whoever dispatches them. `readOnly` alone only
+          // asks CodeMirror's own commands and input handling to hold back.
+          EditorState.changeFilter.of((tr) => !tr.startState.readOnly),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged && !u.selectionSet) return;
+            const { commands: c, onChange: report } = latest.current;
+            c.changed(u.view, u.docChanged);
+            if (u.docChanged) report(u.state.doc.toString());
+          }),
+        ],
+      }),
+    );
+    // A reload of the same file keeps the reader's place; another file starts on top.
+    if (switched) v.scrollDOM.scrollTop = 0;
+    shown.current = identity;
+    now.commands.show(v, identity, now.access);
+  }, [identity]);
 
-  // Reconfigure language when the active file (hence its type) changes.
-  useEffect(() => {
-    view.current?.dispatch({
-      effects: langC.current.reconfigure(languageExtension(path)),
-    });
-  }, [path]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({
       effects: themeC.current.reconfigure(editorTheme(theme)),
     });
   }, [theme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({
-      effects: roC.current.reconfigure(readOnlyExtension(readOnly)),
+      effects: accessC.current.reconfigure(accessExtension(access)),
     });
-  }, [readOnly]);
+    latest.current.commands.setAccess(access);
+  }, [access]);
 
   // R3-388 — apply a one-shot caret request.
   //
-  // `[doc]` is in the deps, not just `[selection]`, and that is the load-bearing part:
+  // `[identity]` is in the deps, not just `[selection]`, and that is the load-bearing part:
   // the host announces the target immediately after switching the active file, so the
   // request routinely arrives BEFORE this view has the new document. Reacting only to
   // the selection would land the caret in the outgoing file, or nowhere. Re-running on
-  // `doc` lets the same nonce apply once the right text is in the view.
-  useEffect(() => {
+  // `identity` lets the same nonce apply once the right text is in the view.
+  useLayoutEffect(() => {
     const v = view.current;
     if (!v || !selection) return;
     if (lastAppliedNonce.current === selection.nonce) return;
@@ -166,7 +184,7 @@ export function CodeMirrorView({
     });
     // Focus is NOT taken. The caller is a panel the user is driving with the keyboard;
     // stealing focus here would break arrow-key traversal of the problems list.
-  }, [selection, doc, path]);
+  }, [selection, identity, path]);
 
   // Push diagnostics into CodeMirror's lint state.
   useEffect(() => {
@@ -181,13 +199,18 @@ export function CodeMirrorView({
       message: m.message,
     }));
     v.dispatch(setDiagnostics(v.state, diags));
-  }, [errors, path, doc]);
+  }, [errors, path, identity, doc]);
 
   return <div ref={host} className="cm-host" />;
 }
 
-function readOnlyExtension(readOnly: boolean): Extension {
-  return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+/** Only a read-only tree takes the text field away. The other refusals are passing
+ *  states, and taking it away would drop the focus and close a phone's keyboard. */
+function accessExtension(access: DocumentAccess): Extension {
+  return [
+    EditorState.readOnly.of(access !== "edit"),
+    EditorView.editable.of(access !== "read-only"),
+  ];
 }
 
 export default CodeMirrorView;

@@ -5,6 +5,7 @@
 // Behind the kernel kill-switch it is not yet bound to `panel.editor` (Phase 05);
 // this is parity-in-isolation.
 
+import { useState } from "react";
 import {
   useEditorContext,
   useHostTheme,
@@ -15,7 +16,9 @@ import { useImagePreview } from "./hooks/useImagePreview";
 import { useBuildErrors } from "./hooks/useBuildErrors";
 import { useCaretRequest } from "./hooks/useCaretRequest";
 import { resolvePhase } from "./core/readiness";
+import { resolveAccess } from "./core/documentIdentity";
 import { CodeMirrorView } from "./editor/CodeMirrorView";
+import { DocumentCommands } from "./editor/documentCommands";
 import { ConflictBar } from "./chrome/ConflictBar";
 import { ImageOverlay } from "./chrome/ImageOverlay";
 import { Placeholder } from "./chrome/Placeholder";
@@ -32,6 +35,8 @@ export default function App() {
 
   const {
     buffer,
+    identity,
+    loaded,
     loadError,
     saveError,
     writable,
@@ -40,6 +45,10 @@ export default function App() {
     resolveKeepMine,
     resolveTakeTheirs,
   } = useFileBuffer(activeFile);
+
+  // How the controls around the text act on it: always on a named document, so that
+  // none of them can reach a file that has since been switched away or reloaded.
+  const [commands] = useState(() => new DocumentCommands());
 
   const phase = resolvePhase({ portReady, activeFile });
 
@@ -61,6 +70,9 @@ export default function App() {
   const readOnly = !writable;
 
   const conflict = buffer?.conflict ?? null;
+  // An image over the text needs no case of its own: the text under it is then not the
+  // active file, so it is not `loaded`.
+  const access = resolveAccess({ loaded, conflict: conflict !== null, writable });
   const errors = activeFile ? buildErrors : [];
 
   return (
@@ -100,7 +112,7 @@ export default function App() {
         {!imageActive && phase === "ready" && !buffer && loadError && (
           <Placeholder kind="error" detail={loadError} />
         )}
-        {phase === "ready" && buffer && !buffer.vanished && (
+        {phase === "ready" && buffer && identity && !buffer.vanished && (
           // While an image covers the pane the editor underneath is hidden
           // from pointer, keyboard and the accessibility tree (WCAG 2.1.1 /
           // 2.4.3) — and stays MOUNTED, so switching back is a reconfigure,
@@ -108,11 +120,13 @@ export default function App() {
           <div className="ed-cm-wrap" inert={imageActive} aria-hidden={imageActive}>
             <CodeMirrorView
               path={buffer.path}
+              identity={identity}
               doc={buffer.buffer}
-              readOnly={readOnly}
+              access={access}
+              commands={commands}
               theme={theme}
               errors={errors}
-              selection={caret}
+              selection={loaded ? caret : null}
               onChange={setText}
             />
           </div>
