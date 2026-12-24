@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,20 @@ import { DuplicateDialog } from './DuplicateDialog';
 import { ANSWER_TIMEOUT_MS } from './useDuplicate';
 
 const source = { path: '/locales/en.json', token: 't1' };
+
+/** Let everything that is due happen: the host's answer, and what React makes of it. */
+const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+/** A user who sees the result of one action before the next. */
+const userOf = () => {
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+  return {
+    click: (element: Element) => user.click(element).then(settle),
+    type: (element: Element, text: string) => user.type(element, text).then(settle),
+    keyboard: (text: string) => user.keyboard(text).then(settle),
+    clear: (element: Element) => user.clear(element).then(settle),
+  };
+};
 
 const setup = (host = fakeCopyHost('en.json'), over: Partial<ComponentProps<typeof DuplicateDialog>> = {}) => {
   const onClose = vi.fn();
@@ -17,13 +31,13 @@ const setup = (host = fakeCopyHost('en.json'), over: Partial<ComponentProps<type
     onClose,
     unmount: view.unmount,
     change: (next: typeof source) => view.rerender(<DuplicateDialog {...props} source={next} />),
-    user: userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) }),
+    user: userOf(),
   };
 };
 const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name of the copy' });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const title = () => screen.getByRole('heading').textContent;
-const typeName = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+const typeName = async (user: ReturnType<typeof userOf>, name: string) => {
   await user.clear(field());
   await user.type(field(), name);
 };
@@ -31,6 +45,7 @@ const typeName = async (user: ReturnType<typeof userEvent.setup>, name: string) 
 const timeOut = () => act(() => vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS));
 
 beforeEach(() => {
+  // Ticking, because user-event waits for a timer of its own.
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
@@ -65,7 +80,8 @@ describe('naming', () => {
     await user.click(button('Cancel'));
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => screen.getByRole<HTMLDialogElement>('dialog').close()); // what Escape does
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(2);
     expect(host.created).toEqual([]);
   });
 
@@ -97,7 +113,7 @@ describe('a source that changes while the copy is named', () => {
     const { host, user } = setup();
     host.next.refuse = { reason: 'stale' };
     await user.click(button('Create copy'));
-    expect(await screen.findByText(/^The open file/)).toBeVisible();
+    expect(screen.getByText(/^The open file/)).toBeVisible();
     host.next.refuse = null;
     await user.click(button('Create copy'));
     expect(host.created).toHaveLength(1);
@@ -128,7 +144,8 @@ describe('creating', () => {
     expect(form).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Creating locales/en copy.json');
 
-    await act(async () => go());
+    go();
+    await settle();
     expect(title()).toBe('Created locales/en copy.json');
     expect(host.opened).toEqual([]);
   });
@@ -219,7 +236,8 @@ describe('a lost reply', () => {
     await user.click(button('Create copy'));
     await timeOut();
     expect(title()).toBe('Copy status unknown');
-    await act(async () => go());
+    go();
+    await settle();
     expect(title()).toBe('Created locales/en copy.json');
   });
 });
@@ -237,6 +255,7 @@ describe('opening the copy', () => {
     expect(screen.getByText(/You are still editing/)).toHaveTextContent('en.json');
     await user.keyboard('{Enter}');
     fireEvent.click(button('Open copy'), { detail: 2 }); // the end of a double click
+    await settle();
     expect(host.opened).toEqual([]);
     await user.click(button('Open copy'));
     expect(host.opened).toEqual(['/locales/en copy.json']);
@@ -252,7 +271,8 @@ describe('opening the copy', () => {
     host.next.open = { status: 'opened' };
     // The first of a new pair: a real second try is not taken for a double click.
     fireEvent.click(button('Open copy'), { detail: 1 });
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('is not offered for a copy that is gone, whose path stays', async () => {
@@ -271,7 +291,8 @@ describe('opening the copy', () => {
       await user.click(button('Open copy'));
       await user.click(button('Opening copy…'));
       await end(unmount);
-      await act(async () => go());
+      go();
+      await settle();
       expect(host.opened).toEqual([]);
       expect(onClose).not.toHaveBeenCalled();
       unmount();
