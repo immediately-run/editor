@@ -128,15 +128,15 @@ describe("useFileBuffer — the re-read validity rule (R3-1163)", () => {
     expect(port.writes).toEqual([{ path: wtPath(FILE), text: "A1" }]);
     const writeA = port.pendingWrites[0];
 
-    // 2. Keystroke 2 lands before A settles: the buffer moves on, the baseline
-    //    is still A0 (A's `then` will skip markSaved).
+    // 2. Keystroke 2 lands before A settles: the buffer moves on.
     act(() => h.result.current.setText("A2"));
     await settle();
 
-    // 3. A settles; endWrite drains nothing yet — the echo announcement arrives.
+    // 3. A settles: the file is known to hold A, and the buffer is still ahead.
+    //    Nothing drains yet — the echo announcement arrives.
     writeA.resolve();
     await settle();
-    expect(h.result.current.buffer?.baseline).toBe("A0");
+    expect(h.result.current.buffer).toMatchObject({ baseline: "A1", buffer: "A2" });
 
     // 4. The echo starts a re-read; keystroke 2's debounce fires while it is
     //    out: write B is issued and lastWriteRef becomes B.

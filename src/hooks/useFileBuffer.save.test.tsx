@@ -278,6 +278,122 @@ it('text typed back while its newer version was being saved is saved again by it
   expect(written()).toEqual(['A1', 'A0']);
 });
 
+it('text typed back after a write landed under a newer edit is saved', async () => {
+  const e = await open();
+  e.type('A1');
+  await wait(DEBOUNCE);
+  e.type('A2');
+  await settle(0);
+  e.type('A0');
+  const call = await e.save();
+  expect(call.result).toBeUndefined();
+  await settle(1);
+  expect(call.result?.status).toBe('saved');
+  expect(onDisk('/wt/a.md')).toBe('A0');
+});
+
+describe('a write whose result cannot be relied on', () => {
+  /** The write reaches the file, but the editor is told that it failed. */
+  const landsButFails = async (index: number) => {
+    host.files.set(host.writes[index].path, bytes(host.writes[index].text));
+    await settle(index, 'timed out');
+  };
+
+  it('a save of the text from before it writes that text', async () => {
+    const e = await open();
+    e.type('A1');
+    await wait(DEBOUNCE);
+    await landsButFails(0);
+    e.type('A0');
+    const call = await e.save();
+    expect(call.result).toBeUndefined();
+    await settle(1);
+    expect(call.result?.status).toBe('saved');
+    expect(onDisk('/wt/a.md')).toBe('A0');
+    // From here on the file is known again.
+    expect((await e.save()).result?.status).toBe('saved');
+    expect(written()).toEqual(['A1', 'A0']);
+  });
+
+  it.each(['fails', 'fails but lands'])(
+    'text typed back after it is saved by itself, which clears the error (%s)',
+    async (how) => {
+      const e = await open();
+      e.type('A1');
+      await wait(DEBOUNCE);
+      await (how === 'fails' ? settle(0, 'ENOSPC') : landsButFails(0));
+      e.type('A0');
+      await wait(DEBOUNCE);
+      await settle(1);
+      expect(onDisk('/wt/a.md')).toBe('A0');
+      expect(e.now.saveError).toBeNull();
+    },
+  );
+
+  it('undoing an edit that was refused clears the error', async () => {
+    host.files.set('/wt/a.md', bytes('a\r\n\r\nb\n\nc\n'));
+    const e = await open();
+    e.type('A\n+\n\nb\n\nC\n');
+    await wait(DEBOUNCE);
+    expect(e.now.saveError).toMatch(/mixes line endings/);
+    e.type('a\n\nb\n\nc\n');
+    await wait(DEBOUNCE);
+    await settle(0);
+    expect(e.now.saveError).toBeNull();
+    expect(onDisk('/wt/a.md')).toBe('a\r\n\r\nb\n\nc\n');
+  });
+
+  it('text typed back while it is open is written before the next file opens', async () => {
+    const e = await open();
+    e.type('A1');
+    await wait(DEBOUNCE);
+    e.type('A0');
+    await e.show('/b.md');
+    await settle(0);
+    await settle(1);
+    expect(onDisk('/wt/a.md')).toBe('A0');
+  });
+
+  it('text typed back does not overwrite a version that arrives before it is written', async () => {
+    const e = await open();
+    e.type('A1');
+    await wait(DEBOUNCE);
+    await settle(0, 'ENOSPC');
+    e.type('A0');
+    await externalWrite('/a.md', bytes('theirs'));
+    await wait(DEBOUNCE);
+    expect(written()).toEqual(['A1']);
+    expect(e.now.buffer?.buffer).toBe('theirs');
+  });
+
+  it('text typed back over a write that landed is an unsaved edit when another version arrives', async () => {
+    const e = await open();
+    e.type('A1');
+    await wait(DEBOUNCE);
+    e.type('A0');
+    await settle(0);
+    await externalWrite('/a.md', bytes('theirs'));
+    await wait(DEBOUNCE);
+    expect(written()).toEqual(['A1']);
+    expect(e.now.buffer).toMatchObject({ buffer: 'A0', conflict: { theirs: 'theirs' } });
+  });
+
+  it('writes nothing while a conflict is open or the file is gone', async () => {
+    const e = await open();
+    e.type('A1');
+    await wait(DEBOUNCE);
+    await settle(0, 'ENOSPC');
+    await externalWrite('/a.md', bytes('theirs'));
+    e.type('A0');
+    await wait(DEBOUNCE);
+    await externalWrite('/a.md', null);
+    e.type('A2');
+    e.type('A0');
+    await wait(DEBOUNCE);
+    expect(written()).toEqual(['A1']);
+  });
+});
+
 describe('another document', () => {
   it.each(['ok', 'EIO'])(
     'switching away makes a waiting save stale, before the next file has loaded (%s)',
@@ -532,9 +648,20 @@ describe('the format of the file', () => {
     it('“Take theirs” leaves it alone and closes the text', async () => {
       const e = await conflicted();
       act(() => e.now.resolveTakeTheirs());
+      await wait();
       expect(e.now.buffer).toBeNull();
       expect(e.now.loadError).toMatch(/not UTF-8/);
       await wait(DEBOUNCE);
+      expect(written()).toEqual([]);
+    });
+
+    it('“Take theirs” opens the file if it is text again', async () => {
+      const e = await conflicted();
+      await externalWrite('/a.md', bytes('A0'));
+      act(() => e.now.resolveTakeTheirs());
+      await wait();
+      expect(e.now.loadError).toBeNull();
+      expect(e.now.buffer).toMatchObject({ buffer: 'A0', conflict: null });
       expect(written()).toEqual([]);
     });
   });

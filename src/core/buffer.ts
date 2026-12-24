@@ -61,10 +61,11 @@ export function isDirty(b: FileBuffer): boolean {
  * Whether a save (debounced write to the rw port) is currently permitted. Save is
  * BLOCKED while a conflict is unresolved or the file vanished — writing then would
  * either clobber an external change the user hasn't seen, or resurrect a deleted
- * file (spec §6 / §12.4). A clean buffer has nothing to save.
+ * file (spec §6 / §12.4). A clean buffer has nothing to save, unless `unsure`: a write of
+ * ours may have left other text in the file than `baseline`.
  */
-export function canSave(b: FileBuffer): boolean {
-  return isDirty(b) && b.conflict === null && !b.vanished;
+export function canSave(b: FileBuffer, unsure = false): boolean {
+  return (isDirty(b) || unsure) && b.conflict === null && !b.vanished;
 }
 
 /** The user typed: replace the buffer. Never touches `baseline`/`conflict` — a

@@ -183,6 +183,9 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   const [queue] = useState(() => new WriteQueue());
   /** The newest write that has not settled. */
   const openSaveRef = useRef<{ token: DocumentToken; outcome: Promise<WriteOutcome> } | null>(null);
+  /** The {@link DocumentIdentity.generation} whose newest write failed. It may have landed
+   *  all the same: the port gives up waiting, not the host. */
+  const failedRef = useRef<number | null>(null);
   /** The last {@link DocumentIdentity.generation} handed out. */
   const generationRef = useRef(0);
   /** The epoch whose file `bufferRef` holds, for the effects. */
@@ -236,6 +239,8 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   const adoptBuffer = useCallback(
     (next: FileBuffer) => {
       const fresh = startsNewDocument(bufferRef.current, next);
+      // A write that still waits is of the text from before.
+      writeRef.current?.cancel();
       setBuffer(next);
       if (!fresh) return;
       const generation = ++generationRef.current;
@@ -287,17 +292,15 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
         clearTimeout(slow);
         if (openSaveRef.current?.outcome === settled) openSaveRef.current = null;
         const cur = bufferRef.current;
-        if (result.status === 'failed') fail(result.message);
+        if (result.status === 'failed') {
+          if (current()) failedRef.current = token.generation;
+          fail(result.message);
+        }
         if (result.status === 'written' && cur && current()) {
           setFailure(null);
-          if (cur.buffer === saved.buffer) {
-            setBuffer(markSaved(cur));
-          } else if (!writeRef.current?.pending() && !queue.isOpen(target)) {
-            // Typed back to the text from before this write. That looked saved, so
-            // nothing was scheduled, but the file now holds the text of this write.
-            setBuffer(applyOwnWriteEcho(cur, raw));
-            scheduleRef.current();
-          }
+          failedRef.current = null;
+          // Edited meanwhile, perhaps back to the text from before: that is unsaved now.
+          setBuffer(cur.buffer === saved.buffer ? markSaved(cur) : applyOwnWriteEcho(cur, raw));
         }
         if (deferredRereadRef.current && !queue.isOpen(target)) {
           deferredRereadRef.current = false;
@@ -314,15 +317,23 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   // The debounced port write — created once.
   if (!writeRef.current) writeRef.current = debounce<[SaveJob]>((job) => void commit(job));
 
+  /** May the file hold other text than `baseline`, because of a write of ours? */
+  const unsure = useCallback(
+    (cur: FileBuffer) =>
+      failedRef.current === identityRef.current?.generation ||
+      queue.isOpen(WorkingTree.of(binding).abs(cur.path)),
+    [binding, queue],
+  );
+
   /** Schedule a write of the current text, if a save is permitted: not while blocked by
    *  a conflict or a vanished file (§6 / §12.4), and not into a tree the text is not from. */
   const schedule = useCallback(() => {
     const cur = bufferRef.current;
     const token = tokenNow();
-    if (cur && token && loaded && canSaveOf(cur) && writable) {
+    if (cur && token && loaded && canSaveOf(cur, unsure(cur)) && writable) {
       writeRef.current?.({ binding, buffer: cur, token });
     } else writeRef.current?.cancel();
-  }, [binding, loaded, writable, tokenNow]);
+  }, [binding, loaded, writable, tokenNow, unsure]);
   useLayoutEffect(() => {
     scheduleRef.current = schedule;
   });
@@ -545,8 +556,9 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     const cur = bufferRef.current;
     if (!cur || !loaded) return;
     if (cur.conflict?.unreadable) {
-      setLoadError(cur.conflict.unreadable);
+      // Read it again, for the reason or because it is text by now.
       setBuffer(null);
+      setReload((n) => n + 1);
     } else adoptBuffer(takeTheirs(cur));
   }, [adoptBuffer, setBuffer, loaded]);
 
@@ -567,8 +579,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     const open = openSaveRef.current;
     let outcome: Promise<WriteOutcome> | null = null;
     if (open && sameToken(open.token, token)) outcome = open.outcome;
-    // An older write that is still open would leave its text in the file.
-    else if (isDirty(cur) || queue.isOpen(WorkingTree.of(binding).abs(cur.path))) {
+    else if (canSaveOf(cur, unsure(cur))) {
       if (!writable) return { status: 'failed', message: 'the working tree is read-only' };
       writeRef.current?.cancel();
       outcome = commit({ binding, buffer: cur, token });
@@ -581,7 +592,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     if (result?.status === 'failed') return result;
     if (result?.status === 'superseded') return { status: 'stale' };
     return { status: 'saved', token };
-  }, [binding, writable, queue, commit, tokenNow]);
+  }, [binding, writable, unsure, commit, tokenNow]);
 
   const snapshot = useCallback((): BufferSnapshot | null => {
     const cur = bufferRef.current;
