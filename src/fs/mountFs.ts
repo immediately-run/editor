@@ -8,12 +8,12 @@
 // escape hatch because the editor works in absolute `/src/...` paths that span the
 // whole working tree (not a single mount-anchored `openFs`).
 import { sandboxFs, fsAvailable } from '@immediately-run/sdk/fs';
+import { decodeRaw, encodeRaw } from '../core/textFormat';
 
 /** Is the sandbox fs reachable at all? (false in local dev / before boot.) Re-exported
  *  from the SDK so existing imports of `mountFs` are unchanged. */
 export { fsAvailable };
 
-const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -24,12 +24,13 @@ function port(): any {
   return fs.promises ?? fs;
 }
 
-/** Read a working-tree file as UTF-8 text. Throws if the fs is unavailable or the
- *  read fails (e.g. the file vanished). */
+/** Read a working-tree file as UTF-8 text, exactly as it is: a byte order mark and the
+ *  line endings are still in it (`core/textFormat.ts`). Throws if the fs is unavailable,
+ *  the read fails (e.g. the file vanished) or the bytes are not UTF-8. */
 export async function readFileText(absPath: string): Promise<string> {
   const data = await port().readFile(absPath);
   if (typeof data === 'string') return data;
-  return decoder.decode(data instanceof Uint8Array ? data : new Uint8Array(data));
+  return decodeRaw(data instanceof Uint8Array ? data : new Uint8Array(data));
 }
 
 /** Read a working-tree file as raw bytes (R3-804 — the image path never goes
@@ -48,7 +49,7 @@ export async function readFileBytes(absPath: string): Promise<Uint8Array<ArrayBu
  *  resulting fs-change fan-out — Phase 01). Throws on an unavailable fs or a rejected
  *  write (e.g. an `ro` mount → EROFS). */
 export async function writeFileText(absPath: string, text: string): Promise<void> {
-  await port().writeFile(absPath, encoder.encode(text));
+  await port().writeFile(absPath, encodeRaw(text));
 }
 
 /** Does `absPath` exist? Used to detect the active-file-vanished case (§12.4) without

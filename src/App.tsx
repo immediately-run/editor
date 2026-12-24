@@ -16,6 +16,7 @@ import { useImagePreview } from "./hooks/useImagePreview";
 import { useBuildErrors } from "./hooks/useBuildErrors";
 import { useCaretRequest } from "./hooks/useCaretRequest";
 import { resolvePhase } from "./core/readiness";
+import { toText } from "./core/textFormat";
 import { resolveAccess } from "./core/documentIdentity";
 import { CodeMirrorView } from "./editor/CodeMirrorView";
 import { DocumentCommands } from "./editor/documentCommands";
@@ -86,7 +87,7 @@ export default function App() {
         <ConflictBar
           path={buffer.path}
           mine={buffer.buffer}
-          theirs={conflict.theirs}
+          theirs={toText(conflict.theirs)}
           onKeepMine={resolveKeepMine}
           onTakeTheirs={resolveTakeTheirs}
         />

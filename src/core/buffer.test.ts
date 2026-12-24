@@ -10,6 +10,8 @@ import {
   resolveKeepMine,
   resolveTakeTheirs,
   markSaved,
+  serialize,
+  applyUnreadableChange,
 } from './buffer';
 
 describe('buffer state machine', () => {
@@ -159,5 +161,41 @@ describe('buffer state machine', () => {
     b = markSaved(b);
     expect(b.baseline).toBe('mine');
     expect(isDirty(b)).toBe(false);
+  });
+
+  describe('a file with its own format', () => {
+    const crlf = openBuffer('/a', '\uFEFFone\r\ntwo\r\n');
+
+    it('opens clean and is written back in that format', () => {
+      expect(crlf.buffer).toBe('one\ntwo\n');
+      expect(isDirty(crlf)).toBe(false);
+      const b = applyEdit(crlf, 'one\ntwo\nthree\n');
+      expect(serialize(b)).toBe('\uFEFFone\r\ntwo\r\nthree\r\n');
+      expect(markSaved(b).baseline).toBe(serialize(b));
+      expect(isDirty(markSaved(b))).toBe(false);
+    });
+
+    it('keep-mine keeps my format through a second conflict, until it is saved', () => {
+      let b = applyEdit(crlf, 'mine\n');
+      b = resolveKeepMine(applyExternalChange(b, 'theirs\n'));
+      b = resolveKeepMine(applyExternalChange(b, 'theirs again\n'));
+      expect(serialize(b)).toBe('\uFEFFmine\r\n');
+      expect(serialize(markSaved(b))).toBe('\uFEFFmine\r\n');
+    });
+
+    it('external text equal to mine is taken with its format', () => {
+      const b = applyExternalChange(applyEdit(crlf, 'same\n'), 'same\n');
+      expect(b.conflict).toBeNull();
+      expect(serialize(b)).toBe('same\n');
+    });
+  });
+
+  it('an external change that is not text blocks, and keep-mine still leaves something to save', () => {
+    const b = applyUnreadableChange(applyEdit(openBuffer('/a', 'base'), 'mine'), 'not UTF-8');
+    expect(b.buffer).toBe('mine');
+    expect(b.conflict?.unreadable).toBe('not UTF-8');
+    expect(canSave(b)).toBe(false);
+    expect(canSave(resolveKeepMine(b))).toBe(true);
+    expect(serialize(resolveKeepMine(b))).toBe('mine');
   });
 });

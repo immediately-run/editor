@@ -74,3 +74,12 @@ export function debounce<A extends unknown[]>(
 
   return debounced;
 }
+
+/** `promise`, or `'timed-out'` if it has not settled after `ms`. The work behind it goes
+ *  on. */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T | 'timed-out'> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve('timed-out'), ms);
+    promise.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
