@@ -14,9 +14,12 @@ export interface SearchOptions {
   query: string;
   /** Default: ignore case, by Unicode lowercase, independent of the locale. */
   matchCase?: boolean;
-  /** Both ends of a match must be word boundaries in `locale`. */
+  /** Both ends of a match must be word boundaries in `locale`. By Unicode's rules there is
+   *  none at a dot, colon or apostrophe between two letters: `save` is not a whole word in
+   *  `user.save()`. */
   wholeWord?: boolean;
-  /** BCP 47 tag of the UI language; only word boundaries depend on it. */
+  /** BCP 47 tag of the UI language; only word boundaries depend on it. The browser's own
+   *  language is used if it is not a valid tag. */
   locale?: string;
 }
 
@@ -112,6 +115,10 @@ export class MatchScanner<Token> {
     const missing = missingSegmentation(request);
     if (missing) return { ...info(), status: 'unavailable', missing };
 
+    // Not before the caller is done: whoever starts a scan and cancels it or starts another
+    // in the same breath would get a count, since one slice is enough for most files.
+    await null;
+
     const found = new OffsetBuffer();
     const steps = scanSteps(request, found);
     while (!cancelled()) {
@@ -141,11 +148,24 @@ function missingSegmentation(request: SearchOptions & { text: string }): 'graphe
 /** What a grapheme is compared by: a UTF-16 unit if one is enough, else the string. */
 type Key = number | string;
 
+function wordSegmenter(locale: string | undefined): Intl.Segmenter {
+  try {
+    return new Intl.Segmenter(locale, { granularity: 'word' });
+  } catch {
+    // Not a language tag, like `en_US`. The browser's own language is close enough.
+    return new Intl.Segmenter(undefined, { granularity: 'word' });
+  }
+}
+
 /** Searches `request.text`, adding matches to `found`, and pauses at every `yield`. */
 function* scanSteps(request: SearchOptions & { text: string }, found: OffsetBuffer): Generator<void> {
   const { text, query, matchCase = false, wholeWord = false, locale } = request;
   const wanted: Key[] = [];
-  for (const cursor = new GraphemeCursor(query, matchCase); cursor.next(); ) wanted.push(cursor.key);
+  for (const cursor = new GraphemeCursor(query, matchCase); cursor.next(); ) {
+    wanted.push(cursor.key);
+    if (wanted.length > text.length) return;
+    if (wanted.length % CLOCK_INTERVAL === 0) yield;
+  }
   if (wanted.length === 0) return;
 
   // Knuth–Morris–Pratt over graphemes: every one is looked at once, also for a query
@@ -159,9 +179,7 @@ function* scanSteps(request: SearchOptions & { text: string }, found: OffsetBuff
     resume[i] = n;
   }
 
-  const words = wholeWord
-    ? new Intl.Segmenter(locale, { granularity: 'word' }).segment(text)
-    : null;
+  const words = wholeWord ? wordSegmenter(locale).segment(text) : null;
   const wordBoundary = (at: number) =>
     !words || at === text.length || words.containing(at)?.index === at;
 
@@ -262,7 +280,8 @@ class GraphemeCursor {
 
   private keyOf(grapheme: string): Key {
     const composed = grapheme.normalize('NFC');
-    const key = this.matchCase ? composed : composed.toLowerCase();
+    // Composed again: `H̱` has no code point of its own, but its lowercase `ẖ` has.
+    const key = this.matchCase ? composed : composed.toLowerCase().normalize('NFC');
     return key.length === 1 ? key.charCodeAt(0) : key;
   }
 }

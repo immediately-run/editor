@@ -61,14 +61,14 @@ describe('whole graphemes', () => {
   });
 
   it('agrees with a search over every grapheme, wherever ASCII meets other text', async () => {
-    const pieces = ['a', 'b', '\u0301', 'é', '\r', '\n', '👨', '\u200d', '👩', '\u0600', '1', '語'];
+    const pieces = ['a', 'b', '\u0301', 'é', 'H\u0331', '\u1e96', '\r', '\n', '👨', '\u200d', '👩', '\u0600', '1', '語'];
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const make = (n: number) => Array.from({ length: n }, () => pieces[random(pieces.length)]).join('');
     const split = (s: string) =>
       [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(s)].map((g) => ({
         from: g.index,
-        key: g.segment.normalize('NFC').toLowerCase(),
+        key: g.segment.normalize('NFC').toLowerCase().normalize('NFC'),
       }));
     let hits = 0;
     for (let round = 0; round < 400; round++) {
@@ -94,6 +94,21 @@ describe('case', () => {
     expect(await ranges('Save save', 'SAVE')).toHaveLength(2);
     expect(await ranges('Save save', 'save', { matchCase: true })).toEqual([[5, 9]]);
     expect(await ranges('Élan élan', 'élan', { matchCase: true })).toEqual([[5, 9]]);
+  });
+
+  it('a letter matches its capital, also when only one of them has a code point', async () => {
+    for (const [capital, small] of [
+      ['H\u0331', '\u1e96'],
+      ['J\u030c', '\u01f0'],
+      ['T\u0308', '\u1e97'],
+    ]) {
+      expect(await ranges(`${small} ${capital}`, capital)).toEqual([
+        [0, 1],
+        [2, 4],
+      ]);
+      expect(await ranges(`${small} ${capital}`, small)).toHaveLength(2);
+      expect(await ranges(`${small} ${capital}`, small, { matchCase: true })).toEqual([[0, 1]]);
+    }
   });
 
   it('a dotted I, which grows in lowercase, does not shift the offsets after it', async () => {
@@ -131,6 +146,8 @@ describe('literal, ordered, not overlapping', () => {
     expect(await ranges('abc', '')).toEqual([]);
     expect(await ranges('', 'a')).toEqual([]);
     expect(await ranges('ab', 'abc')).toEqual([]);
+    // Longer in units, not in characters.
+    expect(await ranges('\u00e9', 'e\u0301')).toEqual([[0, 1]]);
   });
 
   it('finds Arabic between English, in the order of the text', async () => {
@@ -153,6 +170,20 @@ describe('whole word', () => {
     ]);
     expect(await ranges('snake_case case', 'case', whole)).toEqual([[11, 15]]);
     expect(await ranges(`${DECOMPOSED}s ${DECOMPOSED}`, COMPOSED, whole)).toEqual([[7, 12]]);
+  });
+
+  // Unicode's rules, which the specification asks for. IR-230 decides whether that is
+  // what its Whole word control should do in source files.
+  it('sees no boundary at a dot, colon or apostrophe between two letters', async () => {
+    for (const text of ['user.save()', '"button.save": 1', 'a:save', 'l’save']) {
+      expect(await ranges(text, 'save', whole), text).toEqual([]);
+      expect(await ranges(text, 'save'), text).toHaveLength(1);
+    }
+    expect(await ranges('x-save, save(), "save"', 'save', whole)).toHaveLength(3);
+  });
+
+  it.each(['', 'en_US', 'en-US@posix'])('a locale that is not a language tag (%j) is ignored', async (locale) => {
+    expect(await ranges('cat cats', 'cat', { wholeWord: true, locale })).toEqual([[0, 3]]);
   });
 
   it('a refused candidate does not hide a match that overlaps it', async () => {
@@ -189,6 +220,21 @@ describe('without Intl.Segmenter', () => {
 });
 
 describe('cancelling', () => {
+  // A short text and the real clock: the whole scan fits in one slice.
+  it.each<[string, (scanner: MatchScanner<string>, abort: AbortController) => void]>([
+    ['cancel()', (scanner) => scanner.cancel()],
+    ['a newer scan', (scanner) => void scanner.scan({ text: 'b', query: 'b', token: 'new' })],
+    ['an abort', (_scanner, abort) => abort.abort()],
+  ])('%s right after the start of a short scan', async (_name, stop) => {
+    const scanner = new MatchScanner<string>();
+    const abort = new AbortController();
+    const running = scanner.scan({ text: 'aaa', query: 'a', token: 'doc' }, abort.signal);
+    stop(scanner, abort);
+    const result = await running;
+    expect(result.status).toBe('cancelled');
+    expect(result).not.toHaveProperty('matches');
+  });
+
   // A clock that jumps makes every slice end at its first look, so each scan has to give
   // way many times.
   const tinySlices = () => {
