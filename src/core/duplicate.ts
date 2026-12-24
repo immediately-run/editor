@@ -48,19 +48,27 @@ export type CreateResult =
 
 export type OpenResult =
   | { status: 'opened' }
-  /** The original was edited meanwhile. Opening can be tried again. */
+  /** The open file was edited or replaced meanwhile. Opening can be tried again. */
   | { status: 'source-changed' }
   /** The copy is no longer there, or another file has its path. */
   | { status: 'target-changed' }
   | { status: 'failed'; message?: string };
 
+export interface OpenRequest {
+  copy: CreatedCopy;
+  /** The {@link CopySource.token} of the file the user was told they are leaving, with the
+   *  edits made since the copy. The host answers `source-changed` if it is no longer current. */
+  sourceToken: string;
+}
+
 /** What the dialog needs from the host. A rejection counts as a lost reply. */
 export interface CopyPort {
   create(request: CreateRequest): Promise<CreateResult>;
-  /** What became of an operation. Must never start or repeat one. */
+  /** What became of an operation. Must never start or repeat one. `refused` means that the
+   *  operation was refused: answer `unknown` if it cannot be looked up. */
   reconcile(operationId: string): Promise<CreateResult>;
-  /** Save the original, then show the copy. After `signal` aborts it must not switch files. */
-  open(copy: CreatedCopy, signal: AbortSignal): Promise<OpenResult>;
+  /** Save the open file, then show the copy. After `signal` aborts it must not switch files. */
+  open(request: OpenRequest, signal: AbortSignal): Promise<OpenResult>;
 }
 
 export type DuplicateStep =

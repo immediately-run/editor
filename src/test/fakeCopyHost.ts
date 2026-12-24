@@ -1,6 +1,6 @@
 // A host for the duplicate dialog that behaves as IR-233 is to: one entry per name, one
 // receipt per operation. `next` changes what happens to the next request.
-import type { CopyPort, CreateRequest, CreateResult, OpenResult, Refusal } from '../core/duplicate';
+import type { CopyPort, CreateRequest, CreateResult, OpenRequest, OpenResult, Refusal } from '../core/duplicate';
 
 export function fakeCopyHost(...names: string[]) {
   const receipts = new Map<string, CreateResult>();
@@ -10,6 +10,7 @@ export function fakeCopyHost(...names: string[]) {
     created: [] as CreateRequest[],
     asked: [] as string[],
     opened: [] as string[],
+    toOpen: [] as OpenRequest[],
     next: {
       refuse: null as Refusal | null,
       /** Do the work, but never answer. */
@@ -36,9 +37,10 @@ export function fakeCopyHost(...names: string[]) {
         host.asked.push(operationId);
         return receipts.get(operationId) ?? { status: 'unknown' };
       },
-      async open(copy, signal) {
+      async open(request, signal) {
+        host.toOpen.push(request);
         await host.next.wait;
-        if (host.next.open.status === 'opened' && !signal.aborted) host.opened.push(copy.path);
+        if (host.next.open.status === 'opened' && !signal.aborted) host.opened.push(request.copy.path);
         return host.next.open;
       },
     } satisfies CopyPort,

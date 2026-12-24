@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreateResult, OpenResult, Refusal } from '../../core/duplicate';
 import { fakeCopyHost } from '../../test/fakeCopyHost';
 import { DuplicateDialog } from './DuplicateDialog';
 import { ANSWER_TIMEOUT_MS } from './useDuplicate';
@@ -31,6 +32,8 @@ const setup = (host = fakeCopyHost('en.json'), over: Partial<ComponentProps<type
     onClose,
     unmount: view.unmount,
     change: (next: typeof source) => view.rerender(<DuplicateDialog {...props} source={next} />),
+    /** As a parent does that passes an inline callback. */
+    renderAgain: () => view.rerender(<DuplicateDialog {...props} onClose={() => onClose()} />),
     user: userOf(),
   };
 };
@@ -142,12 +145,39 @@ describe('creating', () => {
     expect(host.created).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
     expect(form).toHaveAttribute('aria-busy', 'true');
+    expect(button('Creating copy…')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Creating locales/en copy.json');
 
     go();
     await settle();
     expect(title()).toBe('Created locales/en copy.json');
     expect(host.opened).toEqual([]);
+  });
+
+  it('comes back when the browser closes the dialog in spite of that', async () => {
+    const { host, onClose, user } = setup();
+    let go!: () => void;
+    host.next.wait = new Promise((resolve) => (go = resolve));
+    await user.click(button('Create copy'));
+    for (let press = 0; press < 3; press++) {
+      act(() => screen.getByRole<HTMLDialogElement>('dialog').close());
+      await settle();
+      expect(screen.getByRole('dialog')).toHaveAttribute('open');
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    go();
+    await settle();
+    expect(title()).toBe('Created locales/en copy.json');
+  });
+
+  it('does not begin with the second click of a double click on what was there before', async () => {
+    const { host } = setup();
+    fireEvent.click(button('Create copy'), { detail: 2 });
+    await settle();
+    expect(host.created).toEqual([]);
+    fireEvent.click(button('Create copy'), { detail: 1 });
+    await settle();
+    expect(host.created).toHaveLength(1);
   });
 
   it('keeps a name that is taken, and offers a free one', async () => {
@@ -171,6 +201,8 @@ describe('creating', () => {
     [{ reason: 'denied' } as const, 'You can’t add files to this folder.'],
     [{ reason: 'unsupported' } as const, 'Files can’t be duplicated here.'],
     [{ reason: 'invalid-name', message: 'It is reserved.' } as const, 'That name can’t be used here. It is reserved.'],
+    // From a host that is newer than this dialog.
+    [{ reason: 'quota' } as unknown as Refusal, 'The copy could not be saved.'],
   ])('gives the reason of a refusal (%o) and keeps the name', async (refusal, words) => {
     const { host, user } = setup();
     host.next.refuse = refusal;
@@ -229,6 +261,34 @@ describe('a lost reply', () => {
     }
   });
 
+  it('ends the check also when the host answers it with nothing', async () => {
+    const host = fakeCopyHost();
+    host.next.loseReply = true;
+    const reconcile = async () => undefined as unknown as CreateResult;
+    const { user } = setup(host, { port: { ...host.port, reconcile } });
+    await user.click(button('Create copy'));
+    await timeOut();
+    expect(screen.getByRole('status')).toHaveTextContent('Still no answer.');
+    expect(button('Check again')).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('is settled by the answer to a check when that comes late', async () => {
+    const host = fakeCopyHost();
+    host.next.loseReply = true;
+    let go!: () => void;
+    const slow = new Promise<void>((resolve) => (go = resolve));
+    const reconcile = (id: string) => slow.then(() => host.port.reconcile(id));
+    const { user } = setup(host, { port: { ...host.port, reconcile } });
+    await user.click(button('Create copy'));
+    await timeOut();
+    expect(screen.getByRole('status')).toHaveTextContent('Checking…');
+    await timeOut();
+    expect(screen.getByRole('status')).toHaveTextContent('Still no answer.');
+    go();
+    await settle();
+    expect(title()).toBe('Created locales/en copy.json');
+  });
+
   it('is settled by the reply itself when that comes late', async () => {
     const { host, user } = setup();
     let go!: () => void;
@@ -262,6 +322,40 @@ describe('opening the copy', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the focus where the user put it when the app renders', async () => {
+    const { user, renderAgain, host } = await createdCopy();
+    await user.keyboard('{Tab}{Tab}');
+    expect(button('Open copy')).toHaveFocus();
+    renderAgain();
+    expect(button('Open copy')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(host.opened).toHaveLength(1);
+  });
+
+  it('names the file the user was told they are leaving, with its later edits', async () => {
+    const { user, change, host } = await createdCopy();
+    change({ path: '/other/b.md', token: 't9' });
+    expect(screen.getByText(/You are still editing/)).toHaveTextContent('b.md');
+    await user.click(button('Open copy'));
+    expect(host.toOpen).toEqual([
+      { copy: expect.objectContaining({ path: '/locales/en copy.json' }), sourceToken: 't9' },
+    ]);
+  });
+
+  it.each([
+    ['its own words', { status: 'failed', message: 'The disk is full.' }, 'The copy was not opened. You are still in the original. The disk is full.'],
+    ['nothing', undefined, 'The copy was not opened. You are still in the original.'],
+    ['an answer that is not known here', { status: 'busy' }, 'The copy was not opened. You are still in the original.'],
+  ])('says so when it fails with %s', async (_, answer, words) => {
+    const { host, user, onClose } = await createdCopy();
+    const open = vi.spyOn(host.port, 'open').mockResolvedValue(answer as OpenResult);
+    await user.click(button('Open copy'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+    expect(button('Open copy')).toHaveAttribute('aria-disabled', 'false');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('stays in the original when that changed, and can be tried again', async () => {
     const { host, user, onClose } = await createdCopy();
     host.next.open = { status: 'source-changed' };
@@ -289,6 +383,7 @@ describe('opening the copy', () => {
       let go!: () => void;
       host.next.wait = new Promise((resolve) => (go = resolve));
       await user.click(button('Open copy'));
+      expect(button('Opening copy…')).toHaveAttribute('aria-disabled', 'true');
       await user.click(button('Opening copy…'));
       await end(unmount);
       go();

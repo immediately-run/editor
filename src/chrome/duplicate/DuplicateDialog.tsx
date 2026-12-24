@@ -29,8 +29,9 @@ const REFUSALS: Record<Refusal['reason'], string> = {
   failed: 'The copy could not be saved.',
 };
 
+// The host is released separately, so it can know a reason that is not listed here.
 const refusalText = ({ reason, message, limit }: Refusal): string =>
-  [REFUSALS[reason], limit && `The limit is ${limit}.`, message].filter(Boolean).join(' ');
+  [REFUSALS[reason] ?? REFUSALS.failed, limit && `The limit is ${limit}.`, message].filter(Boolean).join(' ');
 
 const NOT_OPENED: Record<Exclude<OpenResult['status'], 'opened'>, string> = {
   'source-changed': 'The original changed while it was being saved. You can open the copy again.',
@@ -56,6 +57,8 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
   const { at } = step;
   useEffect(() => {
     if (at === 'unknown' || at === 'created') heading.current?.focus();
+  }, [at]);
+  useEffect(() => {
     if (at === 'opened') onClose();
   }, [at, onClose]);
 
@@ -66,7 +69,13 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
       aria-labelledby={titleId}
       // Between sending and an answer there is nothing to cancel. The wait has an end.
       onCancel={(e) => at === 'creating' && e.preventDefault()}
-      onClose={() => !dialog.current?.open && onClose()}
+      onClose={() => {
+        const element = dialog.current;
+        if (!element || element.open) return;
+        // Chromium closes it all the same when Escape is pressed often enough.
+        if (at === 'creating') element.showModal();
+        else onClose();
+      }}
     >
       <h2 id={titleId} ref={heading} tabIndex={-1}>
         {titleOf(step)}
@@ -200,7 +209,14 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
         <button type="button" className="btn" aria-disabled={creating} onClick={() => !creating && onCancel()}>
           Cancel
         </button>
-        <button type="submit" className="btn primary" aria-disabled={creating || mustReview}>
+        <button
+          type="submit"
+          className="btn primary"
+          aria-disabled={creating || mustReview}
+          // Not the second click of a double click on a button above, which goes away and
+          // lets this one move up.
+          onClick={(e) => e.detail > 1 && e.preventDefault()}
+        >
           {creating ? 'Creating copy…' : 'Create copy'}
         </button>
       </div>
@@ -223,7 +239,7 @@ function Created({ step: { opening, notOpened }, source, onOpen, onClose }: Crea
         You are still editing <Path>{baseName(source.path)}</Path>.
       </p>
       <p className="dup-problem" role="alert">
-        {notOpened && [NOT_OPENED[notOpened.status], message].filter(Boolean).join(' ')}
+        {notOpened && [NOT_OPENED[notOpened.status] ?? NOT_OPENED.failed, message].filter(Boolean).join(' ')}
       </p>
       <div className="dup-actions" aria-busy={opening}>
         <button type="button" className="btn" onClick={onClose}>

@@ -52,11 +52,22 @@ export function useDuplicate(source: CopySource, siblings: readonly string[], po
     return true;
   }, []);
 
-  const reconcile = async (operationId: string) => {
-    const result = await inTime(() => port.reconcile(operationId)).catch((): CreateResult => ({ status: 'unknown' }));
-    if (settles(operationId, result)) dispatch({ type: 'answer', operationId, result });
-    else dispatch({ type: 'unproven', operationId });
+  /** Asks the host about an operation. Its answer counts however late it is; `unsettled`
+   *  runs when none that proves anything came in time. */
+  const settle = (operationId: string, ask: () => Promise<CreateResult>, unsettled: () => void) => {
+    inTime(async () => {
+      const result = await ask();
+      if (!settles(operationId, result)) throw new Error('proves nothing');
+      dispatch({ type: 'answer', operationId, result });
+    }).catch(unsettled);
   };
+
+  const reconcile = (operationId: string) =>
+    settle(
+      operationId,
+      () => port.reconcile(operationId),
+      () => dispatch({ type: 'unproven', operationId }),
+    );
 
   const submit = () => {
     const { name: text, reviewed } = latest.current;
@@ -64,20 +75,16 @@ export function useDuplicate(source: CopySource, siblings: readonly string[], po
     if (nameProblem(name) !== null || reviewed !== source.token) return;
     const operationId = crypto.randomUUID();
     if (!dispatch({ type: 'submit', operationId, path: siblingPath(source.path, name) })) return;
-    const lost = () => {
-      if (dispatch({ type: 'lost', operationId })) void reconcile(operationId);
-    };
-    inTime(async () => {
-      const result = await port.create({ operationId, name, sourceToken: source.token });
-      // Also when it comes after the time ran out: it is still the host's answer.
-      if (settles(operationId, result)) dispatch({ type: 'answer', operationId, result });
-      else lost();
-    }).catch(lost);
+    settle(
+      operationId,
+      () => port.create({ operationId, name, sourceToken: source.token }),
+      () => dispatch({ type: 'lost', operationId }) && reconcile(operationId),
+    );
   };
 
   const check = () => {
     const { step } = latest.current;
-    if (step.at === 'unknown' && dispatch({ type: 'check' })) void reconcile(step.operationId);
+    if (step.at === 'unknown' && dispatch({ type: 'check' })) reconcile(step.operationId);
   };
 
   const open = async () => {
@@ -85,7 +92,11 @@ export function useDuplicate(source: CopySource, siblings: readonly string[], po
     if (step.at !== 'created' || !dispatch({ type: 'open' })) return;
     const abort = new AbortController();
     opening.current = abort;
-    const result = await inTime(() => port.open(step.copy, abort.signal)).catch((): OpenResult => {
+    const result = await inTime(async () => {
+      const answer = await port.open({ copy: step.copy, sourceToken: source.token }, abort.signal);
+      if (!answer.status) throw new Error('no answer');
+      return answer;
+    }).catch((): OpenResult => {
       abort.abort();
       return { status: 'failed' };
     });
