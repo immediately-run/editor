@@ -40,6 +40,9 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **Controls act through `DocumentCommands`** (`src/editor/documentCommands.ts`), which
   gives a token for the document as it is now and refuses a command whose token is out of
   date. Don't hand a control the `EditorView`.
+- **One row of controls** (`src/chrome/toolbar/`): Undo, Redo and More. Find and Duplicate
+  file have a slot each, `useFindFeature` and `useDuplicateFeature`. A slot that returns
+  null shows nothing; `feature.ts` says what one can add.
 - **Active-file-vanished (§12.4).** A file deleted/renamed under the open buffer shows
   a "this file was removed" placeholder and is **never written back** (no
   resurrection).

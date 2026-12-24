@@ -75,6 +75,13 @@ export class DocumentCommands {
     return view !== null && selectAll(view);
   };
 
+  /** Put the keyboard in the text. */
+  focus = (document: DocumentIdentity): boolean => {
+    const view = this.viewOf(document);
+    view?.focus();
+    return view !== null;
+  };
+
   private viewOf(document: DocumentIdentity): EditorView | null {
     return this.snapshot && sameDocument(document, this.snapshot.token) ? this.view : null;
   }

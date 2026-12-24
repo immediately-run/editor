@@ -20,6 +20,7 @@ import { resolveAccess } from "./core/documentIdentity";
 import { CodeMirrorView } from "./editor/CodeMirrorView";
 import { DocumentCommands } from "./editor/documentCommands";
 import { ConflictBar } from "./chrome/ConflictBar";
+import { EditorToolbar } from "./chrome/toolbar/EditorToolbar";
 import { ImageOverlay } from "./chrome/ImageOverlay";
 import { Placeholder } from "./chrome/Placeholder";
 import "./index.css";
@@ -101,6 +102,9 @@ export default function App() {
         <div className="ed-save-error" role="alert">
           Save failed: {saveError}
         </div>
+      )}
+      {!imageActive && phase === "ready" && buffer && !buffer.vanished && (
+        <EditorToolbar commands={commands} path={buffer.path} />
       )}
 
       <div className="ed-body">
