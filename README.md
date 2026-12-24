@@ -26,6 +26,16 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
   observes a write (host `recompileMode:'immediate'`), so there is no `recompileDelay`
   to match. A pending write is **flushed before teardown** (branch-switch remount /
   grant revocation) so the user's last edit is never silently dropped (spec §12.5).
+- **A save has an outcome.** `useFileBuffer().save()` writes the text as it is now and
+  resolves to `saved`, `stale` (edited or switched away from meanwhile), `failed` or
+  `timed-out`. `flush()` only starts the write. Writes to one file run one after the
+  other (`src/core/writeQueue.ts`), and a result counts only for the document it was
+  written from. `snapshot()` gives the current text and the bytes a save would write,
+  without writing.
+- **The file keeps its format.** The editor shows text with `\n` and no byte order mark.
+  Saving puts back the mark and the file's line endings, line by line where a file mixes
+  them (`src/core/textFormat.ts`). Bytes that are not UTF-8 are not opened, and text that
+  cannot be written back safely is not saved. Both say why.
 - **The §6 conflict surface.** An external write to a file with unsaved edits does
   **not** modify the buffer — it raises a **blocking** conflict (*keep mine* / *take
   theirs* / *show diff*) and **blocks save** until resolved. The user's keystrokes are

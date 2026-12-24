@@ -74,11 +74,20 @@ export function resolveBinding(
   const mount = worktree ?? mounts.find((m) => m.mode === 'rw');
   if (!mount) return { key: 'app', root: null, worktree: false, present: true };
   return {
-    key: JSON.stringify([mount.type, mount.id ?? null, mount.path]),
+    key: keyOf(mount),
     root: mount.path,
     worktree: mount === worktree,
     present: true,
   };
+}
+
+const keyOf = (m: SandboxMount): string => JSON.stringify([m.type, m.id ?? null, m.path]);
+
+/** Is another tree mounted where the bound one was? A write meant for the old tree would
+ *  land in the new one. */
+export function isReplaced(binding: TreeBinding, mounts: SandboxMount[]): boolean {
+  const here = mounts.filter((m) => m.path === binding.root);
+  return here.length > 0 && !here.some((m) => keyOf(m) === binding.key);
 }
 
 export function sameBinding(a: TreeBinding, b: TreeBinding): boolean {

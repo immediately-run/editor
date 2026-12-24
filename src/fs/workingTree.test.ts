@@ -19,6 +19,7 @@ import {
   joinMount,
   resolveBinding,
   resolveWorkingTreeRoot,
+  isReplaced,
   isWritable,
   sameBinding,
 } from './workingTree';
@@ -124,5 +125,20 @@ describe('resolveBinding', () => {
     expect(legacy).toMatchObject({ root: '/mnt/own', worktree: false });
     expect(resolveBinding(legacy, [])).toMatchObject({ root: null, present: true });
     expect(resolveBinding(legacy, [own, tree]).key).toBe(bound.key);
+  });
+});
+
+describe('isReplaced', () => {
+  const one: SandboxMount = { id: 'one', path: '/wt', type: 'worktree', mode: 'rw' };
+  const binding = resolveBinding(null, [one]);
+
+  it.each([
+    ['the same tree', [one], false],
+    ['the same tree, now read-only', [{ ...one, mode: 'ro' as const }], false],
+    ['no tree', [], false],
+    ['another tree somewhere else', [{ ...one, id: 'two', path: '/wt2' }], false],
+    ['another tree at the same place', [{ ...one, id: 'two' }], true],
+  ])('%s: %#', (_name, mounts, expected) => {
+    expect(isReplaced(binding, mounts)).toBe(expected);
   });
 });
