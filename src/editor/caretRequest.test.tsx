@@ -6,6 +6,7 @@ import { render } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { CodeMirrorView } from "./CodeMirrorView";
+import { DocumentCommands } from "./documentCommands";
 
 const DOC = [
   "const a = 1;",
@@ -27,12 +28,20 @@ const caretLine = (container: HTMLElement): number => {
   return v.state.doc.lineAt(v.state.selection.main.head).number;
 };
 
+/** One document per path, as when the host switches files. */
+const documentProps = (path: string) => ({
+  path,
+  identity: { epoch: path.length, mount: "wt", path, generation: path.length },
+  access: "edit" as const,
+  commands,
+});
+const commands = new DocumentCommands();
+
 const view = (selection: unknown, doc = DOC, path = "/src/a.ts") =>
   render(
     <CodeMirrorView
-      path={path}
+      {...documentProps(path)}
       doc={doc}
-      readOnly={false}
       theme="dark"
       errors={[]}
       selection={selection as never}
@@ -73,9 +82,8 @@ describe("caret requests (R3-388)", () => {
     expect(caretLine(container)).toBe(1);
     rerender(
       <CodeMirrorView
-        path="/src/a.ts"
+        {...documentProps("/src/a.ts")}
         doc={DOC}
-        readOnly={false}
         theme="dark"
         errors={[]}
         selection={{ path: "/src/a.ts", line: 3, nonce: 2 }}
@@ -91,9 +99,8 @@ describe("caret requests (R3-388)", () => {
     viewOf(container).dispatch({ selection: { anchor: 0 } });
     rerender(
       <CodeMirrorView
-        path="/src/a.ts"
+        {...documentProps("/src/a.ts")}
         doc={DOC}
-        readOnly={false}
         theme="dark"
         errors={[]}
         selection={sel}
@@ -114,9 +121,8 @@ describe("caret requests (R3-388)", () => {
     expect(caretLine(container)).toBe(1);
     rerender(
       <CodeMirrorView
-        path="/src/a.ts"
+        {...documentProps("/src/a.ts")}
         doc={DOC}
-        readOnly={false}
         theme="dark"
         errors={[]}
         selection={{ path: "/src/a.ts", line: 3, nonce: 1 }}

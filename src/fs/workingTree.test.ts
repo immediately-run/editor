@@ -15,9 +15,16 @@ vi.mock('@immediately-run/sdk/fs', () => ({
   fsAvailable: () => false,
 }));
 
-import { joinMount, resolveWorkingTreeRoot, isWritable } from './workingTree';
+import {
+  joinMount,
+  resolveBinding,
+  resolveWorkingTreeRoot,
+  isWritable,
+  sameBinding,
+} from './workingTree';
 
 interface SandboxMount {
+  id?: string;
   path: string;
   type: string;
   mode?: 'ro' | 'rw';
@@ -73,5 +80,49 @@ describe('isWritable', () => {
         { path: '/mnt/wt', type: 'worktree', mode: 'rw' },
       ]),
     ).toBe(true);
+  });
+
+  it('a downgraded worktree is read-only although the editor’s own repo is rw', () => {
+    expect(
+      isWritable([
+        { path: '/mnt/own', type: 'repo', mode: 'rw' },
+        { path: '/mnt/wt', type: 'worktree', mode: 'ro' },
+      ]),
+    ).toBe(false);
+  });
+});
+
+describe('resolveBinding', () => {
+  const own: SandboxMount = { path: '/mnt/own', type: 'repo', mode: 'rw' };
+  const tree: SandboxMount = { id: 'a', path: '/mnt/wt', type: 'worktree', mode: 'rw' };
+  const bound = resolveBinding(null, [own, tree]);
+
+  it('binds to the published tree, before any other rw mount', () => {
+    expect(bound).toMatchObject({ root: '/mnt/wt', worktree: true, present: true });
+  });
+
+  it('a change of access mode is the same binding', () => {
+    expect(sameBinding(bound, resolveBinding(bound, [own, { ...tree, mode: 'ro' }]))).toBe(true);
+  });
+
+  it('losing the tree keeps the binding and never moves to the editor’s own repo', () => {
+    const lost = resolveBinding(bound, [own]);
+    expect(lost).toEqual({ ...bound, present: false });
+    expect(resolveBinding(lost, [])).toEqual(lost);
+    // The host re-publishes the mount to change its mode.
+    expect(sameBinding(bound, resolveBinding(lost, [own, tree]))).toBe(true);
+  });
+
+  it('another tree at the same path is another binding', () => {
+    expect(resolveBinding(bound, [{ ...tree, id: 'b' }]).key).not.toBe(bound.key);
+  });
+
+  it('uses a stand-in until a tree is published', () => {
+    const app = resolveBinding(null, []);
+    expect(app).toMatchObject({ root: null, worktree: false, present: true });
+    const legacy = resolveBinding(app, [own]);
+    expect(legacy).toMatchObject({ root: '/mnt/own', worktree: false });
+    expect(resolveBinding(legacy, [])).toMatchObject({ root: null, present: true });
+    expect(resolveBinding(legacy, [own, tree]).key).toBe(bound.key);
   });
 });

@@ -18,6 +18,9 @@ export function joinMount(root: string, repoRelative: string): string {
   return `${r}${rel}`;
 }
 
+const publishedTree = (mounts: SandboxMount[]): SandboxMount | undefined =>
+  mounts.find((m) => m.type === 'worktree');
+
 /**
  * The absolute root the editor reads/writes through. Selects the working tree by
  * IDENTITY — the §3.5 `worktree` port the host publishes (`type: 'worktree'`,
@@ -32,7 +35,7 @@ export function resolveWorkingTreeRoot(mounts: SandboxMount[], appMountPath: str
   // SOURCE mode clamps it to `ro` for local/zip/space) and fell back to
   // `appMountPath` — the editor's OWN repo, dual-mounted rw at `/mnt/{hash}` — so
   // the editor silently read and edited ITSELF instead of the session's tree.
-  const worktree = mounts.find((m) => m.type === 'worktree');
+  const worktree = publishedTree(mounts);
   if (worktree) return worktree.path;
   // Legacy fallback: any rw mount rooted at the repo, then the app's own mount.
   const rw = mounts.find((m) => m.mode === 'rw');
@@ -40,10 +43,56 @@ export function resolveWorkingTreeRoot(mounts: SandboxMount[], appMountPath: str
   return appMountPath;
 }
 
+/** The working tree the editor is bound to. */
+export interface TreeBinding {
+  /** Tells two trees apart, also when they mount at the same path. */
+  key: string;
+  /** The absolute root to read and write through, or `null` to ask the SDK at the time
+   *  of use: the app's own mount, before the host has published any tree. */
+  root: string | null;
+  /** Bound to the tree the host published, not to a stand-in for it. */
+  worktree: boolean;
+  /** False while a tree we were bound to is gone. */
+  present: boolean;
+}
+
+/**
+ * Follow the mount set. The same tree going away and coming back is ONE binding: the
+ * host re-publishes the mount to change its access mode, and the open document must
+ * survive that. A different tree is a new binding, whatever its path.
+ *
+ * Once bound to the published tree, losing it never falls back to another mount: the
+ * editor's own repo is mounted too, often `rw`, and would be shown and edited under the
+ * name of the user's file.
+ */
+export function resolveBinding(
+  prev: TreeBinding | null,
+  mounts: SandboxMount[],
+): TreeBinding {
+  const worktree = publishedTree(mounts);
+  if (!worktree && prev?.worktree) return { ...prev, present: false };
+  const mount = worktree ?? mounts.find((m) => m.mode === 'rw');
+  if (!mount) return { key: 'app', root: null, worktree: false, present: true };
+  return {
+    key: JSON.stringify([mount.type, mount.id ?? null, mount.path]),
+    root: mount.path,
+    worktree: mount === worktree,
+    present: true,
+  };
+}
+
+export function sameBinding(a: TreeBinding, b: TreeBinding): boolean {
+  return a.key === b.key && a.present === b.present;
+}
+
 /** Is the working tree writable here? False for an `ro` mount / anonymous viewer
  *  (the native editor's read-only case — hide the save path, mark CodeMirror
  *  read-only). */
 export function isWritable(mounts: SandboxMount[]): boolean {
+  // The published tree speaks for itself. An `rw` mount beside it (the editor's own
+  // repo) says nothing about it.
+  const worktree = publishedTree(mounts);
+  if (worktree) return worktree.mode !== 'ro';
   // An explicit `ro` mount with no rw sibling is read-only.
   const anyRo = mounts.some((m) => m.mode === 'ro');
   const anyRw = mounts.some((m) => m.mode === 'rw');
@@ -62,6 +111,12 @@ export class WorkingTree {
 
   static current(): WorkingTree {
     return new WorkingTree(resolveWorkingTreeRoot(getMounts(), getAppMountPath()));
+  }
+
+  /** The tree of one binding. A write scheduled for a document keeps the tree it was
+   *  scheduled for, so it cannot land in the tree that replaced it. */
+  static of(binding: TreeBinding): WorkingTree {
+    return binding.root === null ? WorkingTree.current() : new WorkingTree(binding.root);
   }
 
   abs(repoRelative: string): string {

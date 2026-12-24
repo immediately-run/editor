@@ -45,7 +45,14 @@ import {
 import { debounce, type Debounced } from '../core/debounce';
 import { imageMimeForPath } from '../core/imageFile';
 import { judgeReread } from '../core/reread';
-import { WorkingTree, isWritable } from '../fs/workingTree';
+import { startsNewDocument, type DocumentIdentity } from '../core/documentIdentity';
+import {
+  WorkingTree,
+  isWritable,
+  resolveBinding,
+  sameBinding,
+  type TreeBinding,
+} from '../fs/workingTree';
 
 /** Compare two repo-relative paths tolerant of a leading-slash mismatch (the host
  *  pushes `/src/App.tsx`; the active file is also leading-slash, but be defensive).
@@ -54,8 +61,22 @@ import { WorkingTree, isWritable } from '../fs/workingTree';
 export { samePath } from '../core/samePath';
 import { samePath } from '../core/samePath';
 
+/** What the host is pointing the editor at. `epoch` moves whenever that changes, so
+ *  A → B → A gives the second A a different epoch from the first. */
+interface Activation {
+  epoch: number;
+  activeFile: string | null;
+  binding: TreeBinding;
+}
+
 export interface UseFileBuffer {
   buffer: FileBuffer | null;
+  /** Which document `buffer` holds; set exactly when `buffer` is. */
+  identity: DocumentIdentity | null;
+  /** True while `buffer` is the file and tree the host points at now. False while the
+   *  next file loads over the previous one, under an image, and while the working tree
+   *  is withdrawn. {@link setText} does nothing then. */
+  loaded: boolean;
   loadError: string | null;
   saveError: string | null;
   writable: boolean;
@@ -69,7 +90,29 @@ export interface UseFileBuffer {
 
 export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   const mounts = useMounts();
-  const writable = isWritable(mounts);
+
+  // Adjusted during render, not in an effect: the first frame that knows about the
+  // new file must already know that the buffer it still holds is the old one.
+  const [activation, setActivation] = useState<Activation>(() => ({
+    epoch: 0,
+    activeFile,
+    binding: resolveBinding(null, mounts),
+  }));
+  const nextBinding = resolveBinding(activation.binding, mounts);
+  if (activation.activeFile !== activeFile || !sameBinding(activation.binding, nextBinding)) {
+    const moved =
+      activation.activeFile !== activeFile || activation.binding.key !== nextBinding.key;
+    setActivation({
+      epoch: moved ? activation.epoch + 1 : activation.epoch,
+      activeFile,
+      binding: nextBinding,
+    });
+  }
+  const { epoch, binding } = activation;
+  const writable = binding.present && isWritable(mounts);
+
+  const [identity, setIdentity] = useState<DocumentIdentity | null>(null);
+  const loaded = identity?.epoch === epoch && binding.present;
 
   const [buffer, setBufferState] = useState<FileBuffer | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -78,7 +121,11 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
 
   // Refs mirror the latest state for the debounced-write and poll closures.
   const bufferRef = useRef<FileBuffer | null>(null);
-  const writeRef = useRef<Debounced<[string, string]> | null>(null);
+  const writeRef = useRef<Debounced<[WorkingTree, string, string]> | null>(null);
+  /** The last {@link DocumentIdentity.generation} handed out. */
+  const generationRef = useRef(0);
+  /** The epoch whose file `bufferRef` holds, for the effects. */
+  const loadedEpochRef = useRef<number | null>(null);
 
   // ── Origin exclusion state (see the header note) ───────────────────────────
   /** The exact bytes of our most recent write, and where they went. An fs-change
@@ -116,14 +163,33 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   const setBuffer = useCallback((next: FileBuffer | null) => {
     bufferRef.current = next;
     setBufferState(next);
+    // Saving is blocked from here on, and that includes the edit already waiting for its
+    // debounce: letting it go would overwrite the version the user is being asked about,
+    // or bring back the file that was deleted. "Keep mine" schedules it again.
+    if (next && (next.conflict || next.vanished)) writeRef.current?.cancel();
+    if (!next) {
+      loadedEpochRef.current = null;
+      setIdentity(null);
+    }
   }, []);
+
+  /** Like `setBuffer`, for a step that can bring in text from outside. */
+  const adoptBuffer = useCallback(
+    (next: FileBuffer) => {
+      const fresh = startsNewDocument(bufferRef.current, next);
+      setBuffer(next);
+      if (!fresh) return;
+      const generation = ++generationRef.current;
+      setIdentity((id) => id && { ...id, generation });
+    },
+    [setBuffer],
+  );
 
   // The debounced port write — created once. Writes `text` to `path`; on success
   // re-baselines (markSaved) iff the buffer is unchanged since, on failure
   // surfaces the error and leaves the buffer dirty (the user keeps their edit).
   if (!writeRef.current) {
-    writeRef.current = debounce<[string, string]>((path, text) => {
-      const tree = WorkingTree.current();
+    writeRef.current = debounce<[WorkingTree, string, string]>((tree, path, text) => {
       // Record what we are about to send BEFORE awaiting: the host's fs-change
       // announcement can reach us before our own write promise resolves, and the
       // echo has to be recognisable as ours at that moment.
@@ -155,10 +221,16 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     return () => window.clearInterval(id);
   }, [portReady]);
 
-  // Load the active file when it changes. Flush a pending write for the old file
-  // first so the user's last edit is never dropped at the switch (§12.5).
+  // Load the active file when it, or the tree it lives in, changes. Flush a pending
+  // write for the old file first so the user's last edit is never dropped at the
+  // switch (§12.5).
   useEffect(() => {
     writeRef.current?.flush();
+    // The tree was withdrawn: keep the text on screen, blocked (`loaded` is false).
+    if (!binding.present) return;
+    // The same tree came back around a document we already hold: keep it. The
+    // fs-change effect below looks at the disk once.
+    if (loadedEpochRef.current === epoch) return;
     setLoadError(null);
     setSaveError(null);
     if (!activeFile) {
@@ -175,7 +247,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
       return;
     }
     let cancelled = false;
-    const tree = WorkingTree.current();
+    const tree = WorkingTree.of(binding);
     setPortReady(tree.ready);
     tree
       .read(activeFile)
@@ -183,6 +255,9 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
         if (cancelled) return;
         setPortReady(true);
         setBuffer(openBuffer(activeFile, content));
+        loadedEpochRef.current = epoch;
+        const generation = ++generationRef.current;
+        setIdentity({ epoch, mount: binding.key, path: activeFile, generation });
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -195,7 +270,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     return () => {
       cancelled = true;
     };
-  }, [activeFile, setBuffer]);
+  }, [activeFile, epoch, binding, setBuffer]);
 
   // React to external changes via the §4.2 `onFsChange` channel: when the active
   // file appears in a change batch, re-read it and fold the result through the
@@ -209,18 +284,18 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   // recognise it here, by the bytes we sent and by whether a write of ours is
   // still open.
   useEffect(() => {
-    if (!activeFile) return;
+    if (!activeFile || !binding.present) return;
     let stopped = false;
     const reread = async () => {
       const cur = bufferRef.current;
-      if (!cur || cur.path !== activeFile) return;
+      if (!cur || cur.path !== activeFile || loadedEpochRef.current !== epoch) return;
       // Our own write is still open: this announcement can only be that write, and
       // reading now would race it. Reconcile once it settles.
       if ((inFlightRef.current.get(activeFile) ?? 0) > 0) {
         deferredRereadRef.current = true;
         return;
       }
-      const tree = WorkingTree.current();
+      const tree = WorkingTree.of(binding);
       const seq = ++readSeqRef.current;
       // The write-sequence snapshot: a write issued while the read is out moves
       // `writeSeqRef`, and the read's bytes then describe neither the baseline
@@ -271,7 +346,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
               `writeSeq ${seqAtStart}→${writeSeqRef.current}`,
           );
         }
-        setBuffer(applyExternalChange(now, disk));
+        adoptBuffer(applyExternalChange(now, disk));
       } catch {
         if (stopped || seq !== readSeqRef.current) return;
         // Distinguish a vanished file from a transient unreadable fs.
@@ -283,6 +358,9 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
     };
     // The write-settle path drains a deferral through this.
     rereadRef.current = () => void reread();
+    // Already loaded means the tree was withdrawn and came back. Changes made in
+    // between were not announced to us.
+    if (loadedEpochRef.current === epoch) void reread();
     const unsubscribe = onFsChange((change) => {
       // epoch 0 is the empty initial (fires immediately on subscribe) — nothing to
       // re-read. Otherwise re-read iff the active file is in this batch.
@@ -297,7 +375,7 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
       deferredRereadRef.current = false;
       unsubscribe();
     };
-  }, [activeFile, setBuffer]);
+  }, [activeFile, epoch, binding, setBuffer, adoptBuffer]);
 
   // Flush the pending write on unmount so a debounced edit isn't lost on a
   // branch-switch remount / revocation (§12.5).
@@ -309,35 +387,39 @@ export function useFileBuffer(activeFile: string | null): UseFileBuffer {
   const setText = useCallback(
     (next: string) => {
       const cur = bufferRef.current;
-      if (!cur) return;
+      if (!cur || !loaded) return;
       const updated = applyEdit(cur, next);
       setBuffer(updated);
       // Only schedule a write when a save is actually permitted (not while
       // blocked by a conflict or vanished file — §6 / §12.4).
-      if (canSaveOf(updated) && writable) writeRef.current?.(updated.path, updated.buffer);
+      if (canSaveOf(updated) && writable)
+        writeRef.current?.(WorkingTree.of(binding), updated.path, updated.buffer);
       else writeRef.current?.cancel();
     },
-    [setBuffer, writable],
+    [setBuffer, writable, loaded, binding],
   );
 
   const resolveKeepMine = useCallback(() => {
     const cur = bufferRef.current;
-    if (!cur) return;
+    if (!cur || !loaded) return;
     const updated = keepMine(cur);
     setBuffer(updated);
-    if (canSaveOf(updated) && writable) writeRef.current?.(updated.path, updated.buffer);
-  }, [setBuffer, writable]);
+    if (canSaveOf(updated) && writable)
+      writeRef.current?.(WorkingTree.of(binding), updated.path, updated.buffer);
+  }, [setBuffer, writable, loaded, binding]);
 
   const resolveTakeTheirs = useCallback(() => {
     const cur = bufferRef.current;
-    if (!cur) return;
-    setBuffer(takeTheirs(cur));
-  }, [setBuffer]);
+    if (!cur || !loaded) return;
+    adoptBuffer(takeTheirs(cur));
+  }, [adoptBuffer, loaded]);
 
   const flush = useCallback(() => writeRef.current?.flush(), []);
 
   return {
     buffer,
+    identity,
+    loaded,
     loadError,
     saveError,
     writable,
