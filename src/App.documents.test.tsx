@@ -1,7 +1,7 @@
 // IR-225 — the whole app, with the host pointing it at files and trees: what the user,
 // or something that kept a reference, can do to a document that is no longer current.
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { undoDepth } from '@codemirror/commands';
+import { redoDepth, undoDepth } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -92,8 +92,16 @@ const externalWrite = async (path: string, text: string) => {
   await settle();
 };
 
-/** Every way in: a key the keymap handles, a paste, both history keys, and a dispatch
- *  that was kept from when the document was live. */
+const press = (e: Editor, key: string, more: object = {}) =>
+  void fireEvent.keyDown(e.view.contentDOM, {
+    key,
+    keyCode: key.toUpperCase().charCodeAt(0),
+    ctrlKey: true,
+    ...more,
+  });
+
+/** Every way in: a key the keymap handles, a paste, the history keys, and a dispatch that
+ *  was kept from when the document was live. */
 const attempts: Array<[string, (e: Editor) => void]> = [
   ['a typed key', (e) => void fireEvent.keyDown(e.view.contentDOM, { key: 'Enter', keyCode: 13 })],
   [
@@ -104,14 +112,23 @@ const attempts: Array<[string, (e: Editor) => void]> = [
       fireEvent(e.view.contentDOM, paste);
     },
   ],
-  [
-    'the undo key',
-    (e) => void fireEvent.keyDown(e.view.contentDOM, { key: 'z', keyCode: 90, ctrlKey: true }),
-  ],
+  ['the undo key', (e) => press(e, 'z')],
+  // CodeMirror runs this one on a read-only document as well, and its redo below.
+  ['the undo-selection key', (e) => press(e, 'u')],
   [
     'a kept dispatch',
     (e) => act(() => e.view.dispatch({ changes: { from: 0, insert: 'KEPT' } })),
   ],
+  [
+    'a kept dispatch that turns filters off',
+    (e) => act(() => e.view.dispatch({ changes: { from: 0, insert: 'KEPT' }, filter: false })),
+  ],
+];
+
+/** They need something undone first. */
+const redos: typeof attempts = [
+  ['the redo key', (e) => press(e, 'y')],
+  ['the redo-selection key', (e) => press(e, 'u', { ctrlKey: false, altKey: true })],
 ];
 
 const type = (e: Editor, insert: string) =>
@@ -181,23 +198,43 @@ describe('a live document', () => {
     attempt(e);
     expect(e.text()).not.toBe('file A!');
   });
+
+  it.each(redos)('%s changes it', async (_name, attempt) => {
+    const e = await openApp();
+    type(e, '!');
+    press(e, 'z');
+    expect(e.text()).toBe('file A');
+    attempt(e);
+    expect(e.text()).toBe('file A!');
+  });
 });
 
 describe.each(states)('while %s', (_state, enter) => {
-  it.each(attempts)('%s changes nothing and writes nothing', async (_name, attempt) => {
-    const e = await openApp();
-    type(e, '!');
+  const changesNothing = async (e: Editor, attempt: (e: Editor) => void) => {
     await debounce();
     await enter(e);
     const before = e.text();
-    const depth = undoDepth(e.view.state);
+    const depths = [undoDepth(e.view.state), redoDepth(e.view.state)];
     host.writes.length = 0;
 
     attempt(e);
     await debounce();
     expect(e.text()).toBe(before);
-    expect(undoDepth(e.view.state)).toBe(depth);
+    expect([undoDepth(e.view.state), redoDepth(e.view.state)]).toEqual(depths);
     expect(host.writes).toEqual([]);
+  };
+
+  it.each(attempts)('%s changes nothing and writes nothing', async (_name, attempt) => {
+    const e = await openApp();
+    type(e, '!');
+    await changesNothing(e, attempt);
+  });
+
+  it.each(redos)('%s changes nothing and writes nothing', async (_name, attempt) => {
+    const e = await openApp();
+    type(e, '!');
+    press(e, 'z');
+    await changesNothing(e, attempt);
   });
 });
 
@@ -307,8 +344,12 @@ describe('changes from outside', () => {
     expect(host.files.get('/wt/a.md')).toBe('theirs!');
   });
 
-  it('“Keep mine” saves my text and keeps my history', async () => {
+  it.each([
+    ['', () => {}],
+    [', after the undo-selection key', (e: Editor) => press(e, 'u')],
+  ])('“Keep mine” saves my text and keeps my history%s', async (_name, meanwhile) => {
     const e = await conflict();
+    meanwhile(e);
     fireEvent.click(screen.getByRole('button', { name: /keep mine/i }));
     await debounce();
     expect(host.files.get('/wt/a.md')).toBe('file A!');

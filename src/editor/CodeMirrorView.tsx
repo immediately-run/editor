@@ -90,7 +90,16 @@ export function CodeMirrorView({
   // Create the view once. The document effect below fills it.
   useLayoutEffect(() => {
     if (!host.current) return;
-    const v = new EditorView({ parent: host.current });
+    const v = new EditorView({
+      parent: host.current,
+      // The last word on edits, whoever dispatches them. `readOnly` alone only asks
+      // CodeMirror's commands to hold back, which "undo selection" (Ctrl+U) does not do,
+      // and it also dispatches with `filter: false`, so a change filter would not see it.
+      dispatchTransactions: (trs, target) => {
+        if (trs.some((tr) => tr.docChanged && tr.startState.readOnly)) return;
+        target.update(trs);
+      },
+    });
     view.current = v;
     shown.current = null;
     // A fresh view has applied nothing. The nonce ledger is a ref and outlives the
@@ -120,9 +129,6 @@ export function CodeMirrorView({
           languageExtension(now.path),
           themeC.current.of(editorTheme(now.theme)),
           accessC.current.of(accessExtension(now.access)),
-          // The last word on edits, whoever dispatches them. `readOnly` alone only
-          // asks CodeMirror's own commands and input handling to hold back.
-          EditorState.changeFilter.of((tr) => !tr.startState.readOnly),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged && !u.selectionSet) return;
             const { commands: c, onChange: report } = latest.current;
