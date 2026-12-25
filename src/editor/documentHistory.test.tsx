@@ -1,6 +1,7 @@
 // IR-225 — undo, selection and prepared commands stay inside the document they belong to.
 import { act, render } from '@testing-library/react';
 import { redo, undo, undoDepth } from '@codemirror/commands';
+import type { StateEffect, TransactionSpec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 import type { DocumentAccess, DocumentIdentity } from '../core/documentIdentity';
@@ -319,5 +320,76 @@ describe('DocumentCommands', () => {
     const blur = vi.spyOn(e.view.contentDOM, 'blur');
     expect(e.commands.undo(e.commands.getSnapshot()!.token)).toBe(false);
     expect(blur).not.toHaveBeenCalled();
+  });
+});
+
+// IR-274. jsdom has no layout, so these see only what the view is asked. That the same line
+// stays on top was checked in a browser.
+describe('the reader’s place', () => {
+  const text = (lines: number) => Array.from({ length: lines }, (_, i) => `line ${i}`).join('\n');
+
+  /** A view of 100 lines, the reader on the 51st, that notes in `asked` the lines it is to
+   *  scroll to. */
+  function read(height = 300) {
+    const e = mountView({ doc: text(100) });
+    const place = EditorView.scrollIntoView(e.view.state.doc.line(51).from);
+    const calls: string[] = [];
+    vi.spyOn(e.view.scrollDOM, 'clientHeight', 'get').mockReturnValue(height);
+    vi.spyOn(e.view, 'elementAtHeight').mockImplementation(() => {
+      calls.push('layout');
+      return e.view.lineBlockAt(0);
+    });
+    vi.spyOn(e.view, 'scrollSnapshot').mockImplementation(() => {
+      calls.push(`snapshot of ${e.view.state.doc.lines} lines`);
+      return place;
+    });
+    const asked: string[] = [];
+    const dispatch = e.view.dispatch.bind(e.view);
+    vi.spyOn(e.view, 'dispatch').mockImplementation((...specs: unknown[]) => {
+      for (const { effects } of specs as TransactionSpec[]) {
+        const effect = effects as StateEffect<typeof place.value> | undefined;
+        const head = effect?.value?.range?.head;
+        if (head === undefined) continue;
+        const { doc: now } = e.view.state;
+        asked.push(head === now.length ? 'the end' : now.lineAt(head).text);
+        expect(now.lineAt(head).from === head || head === now.length).toBe(true);
+      }
+      dispatch(...(specs as TransactionSpec[]));
+    });
+    e.view.scrollDOM.scrollTop = 500;
+    return { ...e, calls, asked };
+  }
+
+  it.each([
+    ['the same text', text(100), 'line 50'],
+    ['a longer text', text(120), 'line 50'],
+    ['a longer line further up', text(100).replace('line 3\n', 'line 3, and more\n'), 'line 50'],
+    ['a shorter line further up', text(100).replace('line 3\n', '\n'), 'line 50'],
+    ['fewer lines', text(10), 'the end'],
+    ['an empty text', '', 'the end'],
+  ])('is kept by a reload with %s', (_name, next, line) => {
+    const e = read();
+    e.open({ ...doc(1), generation: 2 }, next);
+    // Asked of the old text once that has its layout, and used in the new one.
+    expect(e.calls).toEqual(['layout', 'snapshot of 100 lines']);
+    expect(e.asked).toEqual([line]);
+    expect(e.view.scrollDOM.scrollTop).toBe(500);
+  });
+
+  it('is left to the browser in a hidden pane', () => {
+    const e = read(0);
+    e.open({ ...doc(1), generation: 2 }, text(120));
+    expect(e.calls).toEqual([]);
+    expect(e.view.scrollDOM.scrollTop).toBe(500);
+  });
+
+  it.each([
+    ['another file', doc(2, '/src/b.md')],
+    ['the same file, opened again', doc(2)],
+  ])('is the start in %s', (_name, identity) => {
+    const e = read();
+    e.open(identity, text(120));
+    expect(e.calls).toEqual([]);
+    expect(e.view.scrollDOM.scrollTop).toBe(0);
   });
 });
