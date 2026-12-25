@@ -8,7 +8,9 @@ afterEach(() => {
   cleanup();
 });
 
-// jsdom lays nothing out, so nothing ever changes size.
+// jsdom lays nothing out. CodeMirror asks for these when it measures the text.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+// So nothing ever changes size either.
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}

@@ -13,6 +13,8 @@ export interface ToolbarHost {
   path: string;
   /** Has a screen reader say `message`, without moving the focus. */
   announce(message: string): void;
+  /** Undo and Redo, for a menu of a bar that takes the place of their buttons. */
+  history: MenuEntry[];
   /** Gives the focus back to More, for something that was opened from it. */
   focusMore(): void;
 }
@@ -21,7 +23,11 @@ export interface MenuEntry {
   label: string;
   /** As people see it on their keyboard; see `shortcut`. */
   shortcut?: string;
-  /** Runs after the menu has closed, with the focus on More. Move it if the action has a
+  /** Why it does nothing now. Running it says so. */
+  refusal?: string | null;
+  /** For something that is on or off. */
+  checked?: boolean;
+  /** Runs after the menu has closed, with the focus on its button. Move it if the action has a
    *  better place for it. `document` is the one the menu was opened for. */
   run(document: DocumentIdentity): void;
 }

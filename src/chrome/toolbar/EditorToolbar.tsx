@@ -7,17 +7,16 @@ import { Ellipsis, Redo2, Undo2 } from 'lucide-react';
 import { baseName } from '../../core/baseName';
 import { sameDocument, type DocumentIdentity } from '../../core/documentIdentity';
 import { historyRefusal, shortcut } from '../../core/toolbar';
-import type { DocumentCommands, DocumentSnapshot } from '../../editor/documentCommands';
+import type { DocumentCommands } from '../../editor/documentCommands';
 import { useDuplicateFeature } from '../duplicate/useDuplicateFeature';
 import { useFindFeature } from '../find/useFindFeature';
 import type { MenuEntry, ToolbarHost } from './feature';
-import { MoreMenu } from './MoreMenu';
+import { APPLE } from './platform';
 import { ToolButton } from './ToolButton';
+import { ToolMenu } from './ToolMenu';
 import { useCompactRow } from './useCompactRow';
 import { useLiveStatus } from './useLiveStatus';
 import './toolbar.css';
-
-const APPLE = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 
 const HISTORY = {
   undo: { label: 'Undo', keys: shortcut('Z', APPLE), done: 'Undone', Icon: Undo2 },
@@ -41,7 +40,26 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
   // For good: it must not open by itself when that document comes back.
   if (menuFor && !menuOpen) setMenuFor(null);
 
-  const host: ToolbarHost = { commands, snapshot, path, announce, focusMore };
+  const historyEntry = (verb: 'undo' | 'redo'): MenuEntry => {
+    const { label, keys, done } = HISTORY[verb];
+    const refusal = snapshot && historyRefusal(verb, snapshot);
+    return {
+      label,
+      shortcut: keys,
+      refusal,
+      run: (document) => announce(refusal ?? (commands[verb](document) ? done : `Can’t ${verb} right now`)),
+    };
+  };
+  const history = { undo: historyEntry('undo'), redo: historyEntry('redo') };
+
+  const host: ToolbarHost = {
+    commands,
+    snapshot,
+    path,
+    announce,
+    history: [history.undo, history.redo],
+    focusMore,
+  };
   const find = useFindFeature(host);
   const duplicate = useDuplicateFeature(host);
 
@@ -54,16 +72,14 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
     },
   };
 
-  const historyButton = (verb: 'undo' | 'redo', { token, ...document }: DocumentSnapshot) => {
-    const { label, keys, done, Icon } = HISTORY[verb];
-    const refusal = historyRefusal(verb, document);
+  const historyButton = (verb: 'undo' | 'redo', document: DocumentIdentity) => {
+    const { Icon } = HISTORY[verb];
+    const { run, ...entry } = history[verb];
     return (
       <ToolButton
         icon={<Icon className="ed-tool-turn" size={18} aria-hidden />}
-        label={label}
-        shortcut={keys}
-        refusal={refusal}
-        onPress={() => announce(refusal ?? (commands[verb](token) ? done : `Can’t ${verb} right now`))}
+        {...entry}
+        onPress={() => run(document)}
       />
     );
   };
@@ -76,8 +92,8 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
         (snapshot && (
           <div className="ed-tools" role="group" aria-label="Editing" ref={compactRow}>
             <div>
-              {historyButton('undo', snapshot)}
-              {historyButton('redo', snapshot)}
+              {historyButton('undo', snapshot.token)}
+              {historyButton('redo', snapshot.token)}
             </div>
             <div>
               {find?.controls}
@@ -99,11 +115,11 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
           </div>
         ))}
       {menuOpen && (
-        <MoreMenu
+        <ToolMenu
+          label="More"
           anchor={more}
           entries={[...(find?.entries ?? []), selectAll]}
-          fileEntries={duplicate?.entries ?? []}
-          fileName={baseName(path)}
+          file={{ name: baseName(path), entries: duplicate?.entries ?? [] }}
           onPick={(entry) => entry.run(menuFor)}
           onClose={() => setMenuFor(null)}
         />

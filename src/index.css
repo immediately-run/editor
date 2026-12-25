@@ -37,6 +37,8 @@ body,
   --cm-gutter: #6b6b78;
   --cm-active-line: rgba(255, 255, 255, 0.04);
   --cm-selection: rgba(110, 168, 254, 0.25);
+  --cm-found: rgba(255, 184, 77, 0.3);
+  --cm-found-current: #ffb84d;
 
   /* Syntax tokens — design-system editor palette (Monokai-Pro-derived,
      keyed to the brand pink/violet). See src/editor/highlight.ts. */
@@ -65,6 +67,8 @@ body,
   --cm-gutter: #a0a0ac;
   --cm-active-line: rgba(0, 0, 0, 0.03);
   --cm-selection: rgba(37, 99, 235, 0.18);
+  --cm-found: rgba(255, 170, 0, 0.35);
+  --cm-found-current: #a85a00;
 
   /* Syntax tokens — light values from the "Editor Color Proposal - Light"
      bundle: same role hues as the dark tokens, darkened to read on a white
