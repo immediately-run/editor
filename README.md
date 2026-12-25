@@ -53,6 +53,9 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **One row of controls** (`src/chrome/toolbar/`): Undo, Redo and More. Find and Duplicate
   file have a slot each, `useFindFeature` and `useDuplicateFeature`. A slot that returns
   null shows nothing; `feature.ts` says what one can add.
+- **Replacing goes through a preview** (`src/editor/search/replacement.ts`). It uses the
+  ranges of one scan (`matches.ts`), applies them as one undo step or not at all, and returns
+  a receipt that can undo that step until the document changes again.
 - **Active-file-vanished (§12.4).** A file deleted/renamed under the open buffer shows
   a "this file was removed" placeholder and is **never written back** (no
   resurrection).
