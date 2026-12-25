@@ -46,9 +46,16 @@ const placeField = StateField.define<SearchPlace | null>({
 
 function follow(place: SearchPlace, tr: Transaction): SearchPlace {
   // Typing is a move as well: the user is where the cursor is.
-  const typed = (tr.isUserEvent('input') || tr.isUserEvent('delete')) && !tr.isUserEvent('input.replace');
+  const replaced = tr.isUserEvent('input.replace');
+  const typed = (tr.isUserEvent('input') || tr.isUserEvent('delete')) && !replaced;
   if (tr.docChanged && !typed) {
     const to = (position: number, side: 1 | -1) => tr.changes.mapPos(position, side);
+    // Replacing one match puts the selection past what it inserted, and the search goes on
+    // from there. The match itself is gone, whatever the new text looks like.
+    if (replaced && tr.selection) {
+      const at = tr.newSelection.main.head;
+      return { ...place, matches: null, current: null, at, wrapped: null, back: place.back?.map(tr.changes) ?? null };
+    }
     const { current } = place;
     const moved = current && { from: to(current.from, 1), to: to(current.to, -1) };
     return {
@@ -111,6 +118,20 @@ export function moveOn(state: EditorState, direction: Direction, room: number): 
   if (!place) return null;
   if (place.matches) return place.matches.length > 0 ? step(place, place.matches, direction, room) : null;
   return { effects: setPlace.of({ ...place, then: direction }) };
+}
+
+/** Make the match at `index` the current one, or none of them. The next step starts there, or
+ *  without a match at `from`, which is where the search came from. */
+export function showMatch(
+  state: EditorState,
+  index: number | null,
+  room: number,
+  from?: number,
+): TransactionSpec | null {
+  const place = searchPlace(state);
+  if (!place?.matches) return null;
+  const at = index === null ? (from ?? place.at) : place.matches.at(index).from;
+  return goTo({ ...place, at }, index, room, from !== undefined && at < from ? 'next' : null);
 }
 
 /** Leave the search with the current match selected, or else where the user was. */

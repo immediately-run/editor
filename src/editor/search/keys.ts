@@ -8,12 +8,16 @@ import { keymap } from '@codemirror/view';
 export interface SearchKeys {
   open(): boolean;
   close(): boolean;
+  /** Find with the row for replacing. */
+  replace(): boolean;
 }
 
 export const searchKeymap = (keys: () => SearchKeys | null): Extension =>
   Prec.high(
     keymap.of([
       { key: 'Mod-f', run: () => keys()?.open() ?? false },
+      // On a Mac, Ctrl+H deletes the character before the cursor.
+      { key: 'Ctrl-h', mac: 'Cmd-Alt-f', run: () => keys()?.replace() ?? false },
       {
         key: 'Escape',
         run: (view) => {

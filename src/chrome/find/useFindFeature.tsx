@@ -19,6 +19,7 @@ export const useFindFeature: FeatureHook = (host) => {
   useEffect(() => finder.connect(), [finder]);
   const find = useSyncExternalStore(finder.subscribe, finder.getView);
   const replace = useReplace({ ...host, finder, find });
+  const [undo, redo] = host.history;
 
   // The button is not there yet when the bar closes.
   const focusButton = useRef(false);
@@ -45,18 +46,19 @@ export const useFindFeature: FeatureHook = (host) => {
         onPress={finder.open}
       />
     ),
-    entries: [{ label: 'Find in file', shortcut: KEYS, run: finder.open }],
+    entries: [{ label: 'Find in file', shortcut: KEYS, run: finder.open }, replace.opener],
     bar: find && snapshot && (
       <FindBar
         finder={finder}
         find={find}
         document={snapshot.token}
-        history={host.history}
+        // Undoing a replacement also goes back to its match.
+        history={[replace.undo ? { ...undo, run: replace.undo } : undo, redo]}
         replace={replace}
         announce={host.announce}
         onClose={close}
       />
     ),
-    dialog: replace?.dialog,
+    dialog: replace.dialog,
   };
 };

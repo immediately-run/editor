@@ -1,0 +1,174 @@
+/* The row for replacing and its confirmation. The row uses the fields and buttons of the Find
+   bar. */
+.ed-with,
+.ed-with > div,
+.ed-replaced {
+  display: flex;
+  align-items: center;
+}
+.ed-with > div,
+.ed-replaced > * {
+  flex: none;
+}
+/* These have no icon to fall back on. */
+.ed-find .ed-with .ed-tool,
+.ed-find .ed-find-switch .ed-tool {
+  padding: 0 10px;
+}
+[data-compact='true'].ed-with .ed-tool-label,
+[data-compact='true'] > .ed-find-switch .ed-tool-label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+/* It is in Options as well. */
+.ed-with[data-compact='true'] > div > .ed-with-all {
+  display: none;
+}
+/* Off for the moment that a search takes: that is no reason to flicker. */
+.ed-with .ed-tool {
+  transition:
+    color 0s 150ms,
+    opacity 0s 150ms;
+}
+.ed-replaced > span {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 12px;
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- One field at a time, where a phone's keyboard leaves very little ---- */
+.ed-find-row > .ed-find-switch {
+  display: none;
+}
+@media (max-height: 260px) {
+  .ed-find-row > .ed-find-switch {
+    display: flex;
+  }
+  .ed-find[data-side='find'] > .ed-with,
+  .ed-find[data-side] > .ed-replaced,
+  .ed-find[data-side='with'] .ed-find-row > :is(.ed-find-field, .ed-find-count) {
+    display: none;
+  }
+  .ed-find[data-side='with'] {
+    display: flex;
+  }
+  .ed-find[data-side='with'] > .ed-with {
+    order: -1;
+    flex: 1 1 0;
+    /* The buttons beside it give up their labels before this gets narrow. */
+    min-width: min(50%, 100% - 6 * var(--tool) - 1em);
+  }
+  .ed-find[data-side='with'] > .ed-find-row {
+    min-width: 0;
+  }
+}
+/* Then Enter replaces, and Next goes round. */
+@container (max-width: 479px) {
+  @media (max-height: 260px) {
+    .ed-find[data-side='with'] > .ed-with > div,
+    .ed-find[data-side] .ed-find-previous {
+      display: none;
+    }
+  }
+}
+
+/* ---- "Replace all" ---- */
+/* At the top, so that a phone's keyboard does not cover it. */
+.ed-ask {
+  width: min(460px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100% - 16px);
+  margin: 8px auto auto;
+  padding: 0 16px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.ed-ask::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.ed-ask h2 {
+  margin: 14px 0 10px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.ed-ask p {
+  margin: 8px 0;
+}
+.ed-ask dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 10px 0;
+}
+.ed-ask dt {
+  color: var(--text-2);
+}
+.ed-ask dd {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  /* A space can be all that changes. */
+  white-space: pre-wrap;
+}
+.ed-ask em {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.ed-ask del,
+.ed-ask ins {
+  border-radius: 2px;
+  background: var(--cm-found);
+}
+.ed-ask ins {
+  text-decoration: none;
+  outline: 1px solid var(--cm-found-current);
+}
+.ed-ask-warning {
+  padding: 8px 10px;
+  border: 1px solid var(--cm-found-current);
+  border-radius: 6px;
+}
+.ed-ask-stale {
+  color: var(--danger);
+}
+.ed-ask .ed-ask-stale:empty {
+  margin: 0;
+}
+.ed-ask-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 0 14px;
+  background: var(--bg-2);
+}
+.ed-ask .btn {
+  justify-content: center;
+  min-height: max(var(--tool), 36px);
+  padding: 6px 14px;
+  font: inherit;
+}
+.ed-ask .btn.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.ed-ask .btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+.ed-ask .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
