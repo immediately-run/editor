@@ -7,7 +7,7 @@
 // (the shape `useSyncExternalStore` takes) and calls the commands.
 
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
-import type { TransactionSpec } from '@codemirror/state';
+import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import {
   sameDocument,
@@ -49,12 +49,17 @@ export class DocumentCommands {
 
   /** Apply `spec` if the document is exactly as it was when `token` was read: offsets
    *  in `spec` mean nothing in any other text. Moving the selection also works where
-   *  editing does not. Returns whether it was applied. */
-  dispatch = (token: DocumentToken, spec: TransactionSpec): boolean => {
+   *  editing does not. A function can look at the state first, and return `null` to
+   *  leave it alone. Returns whether something was applied. */
+  dispatch = (
+    token: DocumentToken,
+    spec: TransactionSpec | ((state: EditorState) => TransactionSpec | null),
+  ): boolean => {
     const view = this.view;
     if (!view || !this.snapshot || !sameToken(token, this.snapshot.token)) return false;
-    if (spec.changes !== undefined && !this.canEdit(view)) return false;
-    view.dispatch(spec);
+    const wanted = typeof spec === 'function' ? spec(view.state) : spec;
+    if (!wanted || (wanted.changes !== undefined && !this.canEdit(view))) return false;
+    view.dispatch(wanted);
     return true;
   };
 

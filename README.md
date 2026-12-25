@@ -50,6 +50,9 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **Controls act through `DocumentCommands`** (`src/editor/documentCommands.ts`), which
   gives a token for the document as it is now and refuses a command whose token is out of
   date. Don't hand a control the `EditorView`.
+- **Replacing goes through a preview** (`src/editor/search/replacement.ts`). It uses the
+  ranges of one scan (`matches.ts`), applies them as one undo step or not at all, and returns
+  a receipt that can undo that step until the document changes again.
 - **Active-file-vanished (§12.4).** A file deleted/renamed under the open buffer shows
   a "this file was removed" placeholder and is **never written back** (no
   resurrection).
