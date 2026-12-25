@@ -1,7 +1,7 @@
 // The Find bar (EDITOR_TEXT_EDITING_SPEC §§3–4). The focus stays in the field while the text
 // scrolls behind it. Everything it does goes through the `Finder`.
 
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Ellipsis, KeyboardOff, X } from 'lucide-react';
 import type { DocumentIdentity } from '../../core/documentIdentity';
 import { findLabel, findSpoken, moveRefusal } from '../../core/findStatus';
@@ -24,6 +24,8 @@ export interface FindBarProps {
   /** Undo and Redo, whose place the bar has taken. */
   history: MenuEntry[];
   replace: ReplaceExtension;
+  /** The button that stands for a notice while the pane is low. */
+  notice: ReactNode;
   announce: (message: string) => void;
   /** `byTouch`: with a finger or pen, so perhaps without a keyboard. */
   onClose: (byTouch: boolean) => void;
@@ -38,7 +40,7 @@ const NO_WORDS = 'Segmenter' in Intl ? null : 'This browser can’t tell where w
 const isKey = (letter: 'f' | 'h', { key, keyCode }: KeyboardEvent) =>
   key.toLowerCase() === letter || (keyCode === letter.toUpperCase().charCodeAt(0) && key > '\x7f');
 
-export function FindBar({ finder, find, document, history, replace, announce, onClose }: FindBarProps) {
+export function FindBar({ finder, find, document, history, replace, notice, announce, onClose }: FindBarProps) {
   const { inputs, opened, moves } = find;
   const { finished, side } = replace;
   const [typed, setTyped] = useState(inputs.query);
@@ -138,6 +140,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
         role="search"
         aria-label="Find in file"
         data-side={replace.side}
+        data-notice={notice ? '' : undefined}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
         onPointerDown={(e) => {
@@ -191,6 +194,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
               onPress={() => next.current?.focus()}
             />
           </div>
+          <div>{notice}</div>
           <div>
             <ToolButton
               ref={options}
@@ -216,7 +220,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
           anchor={options}
           entries={[
             ...replace.entries,
-            ...(replace.side
+            ...(replace.side || notice
               ? [
                   {
                     label: 'Previous match',

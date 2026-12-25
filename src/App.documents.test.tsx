@@ -182,10 +182,12 @@ const states: Array<[string, (e: Editor) => Promise<void>]> = [
     async (e) => {
       type(e, '…');
       await externalWrite('/a.md', 'theirs');
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      expect(conflictBar()).toBeInTheDocument();
     },
   ],
 ];
+
+const conflictBar = () => screen.getByRole('group', { name: 'File changed on disk' });
 
 describe('a live document', () => {
   // The controls: each way in works where it should, so its refusal below means something.
@@ -406,7 +408,7 @@ describe('the toolbar', () => {
     const e = await openApp();
     type(e, '!');
     await externalWrite('/a.md', 'theirs');
-    const order = screen.getByRole('alertdialog').compareDocumentPosition(tools()!);
+    const order = conflictBar().compareDocumentPosition(tools()!);
     expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(undoButton());
     expect(e.text()).toBe('file A!');

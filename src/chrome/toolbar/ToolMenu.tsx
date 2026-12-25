@@ -5,6 +5,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import { menuTop } from '../../core/toolbar';
+import { useModal } from '../useModal';
 import type { MenuEntry } from './feature';
 
 export interface ToolMenuProps {
@@ -22,6 +23,7 @@ export interface ToolMenuProps {
 
 export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: ToolMenuProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const modal = useModal(dialog, onClose);
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -30,14 +32,9 @@ export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: Tool
       const below = anchor.current?.getBoundingClientRect().bottom ?? 0;
       element.style.top = `${menuTop(below, element.offsetHeight, window.innerHeight)}px`;
     };
-    element.showModal();
     place();
     window.addEventListener('resize', place);
-    return () => {
-      window.removeEventListener('resize', place);
-      // Before the element goes away: only a dialog that closes gives the focus back.
-      element.close();
-    };
+    return () => window.removeEventListener('resize', place);
   }, [anchor]);
 
   const list = (items: MenuEntry[]) =>
@@ -65,11 +62,9 @@ export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: Tool
   return (
     <dialog
       ref={dialog}
+      {...modal}
       className="ed-more"
       aria-label={label}
-      // Nor is it answered by the Enter that opened it, while that is held.
-      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
-      onClose={() => !dialog.current?.open && onClose()}
       // The content covers the dialog, so this is a click beside it.
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
