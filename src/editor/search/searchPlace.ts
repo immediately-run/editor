@@ -113,7 +113,8 @@ export function resumeSearch(state: EditorState, { current, was, at, then }: Sea
 /** The user is looking for something else: show the first match as soon as there is one. */
 export function searchAgain(state: EditorState): TransactionSpec | null {
   const place = searchPlace(state);
-  return place && { effects: setPlace.of({ ...place, matches: null, current: null, then: 'show', wrapped: null }) };
+  const again: Partial<SearchPlace> = { matches: null, current: null, was: null, then: 'show', wrapped: null };
+  return place && { effects: setPlace.of({ ...place, ...again }) };
 }
 
 /** The matches of this text are known. For `room`, see `intoView`. */

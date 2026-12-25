@@ -385,7 +385,21 @@ describe('what others do to the text', () => {
     expect(e.at()).toBe('2 of 2');
   });
 
-  it('until a reloaded file is searched, nothing takes the old place for a match', async () => {
+  it('closing and resizing before a reloaded file is searched do not use the old place', async () => {
+    // The new text has a match at that place, so nothing but the search may tell.
+    const e = open('one two one two');
+    await e.find('two');
+    e.finder.move('next');
+    e.load('two one two one two', id(1, 2));
+    scrolls.length = 0;
+    window.dispatchEvent(new Event('resize'));
+    expect(e.at()).toBe('searching');
+    e.finder.close();
+    expect(e.selection()).toEqual([0, 0]);
+    expect(scrolls).toEqual([]);
+  });
+
+  it('a match that is gone after a reload is not marked, nor selected by closing', async () => {
     const e = open('one one one');
     await e.find('one');
     e.finder.move('next');
@@ -431,6 +445,26 @@ describe('what others do to the text', () => {
     await settle();
     e.finder.move('next');
     expect(e.at()).toBe('1 of 2');
+  });
+
+  it('nor after a reload', async () => {
+    const e = open('two one two two');
+    await e.find('one');
+    e.load('two xxx two two', id(1, 2));
+    e.finder.search({ query: 'two' });
+    await settle();
+    expect(e.at()).toBe('2 of 3');
+  });
+
+  it('another search before a reloaded file is searched starts at the old place, not after it', async () => {
+    const e = open('one one one one');
+    await e.find('one');
+    e.finder.move('next');
+    e.load('one one one one', id(1, 2));
+    e.finder.search({ matchCase: true });
+    e.finder.move('next');
+    await settle();
+    expect(e.at()).toBe('2 of 4');
   });
 
   it('an edit or a second reload before the search moves the old place along', async () => {
@@ -630,6 +664,17 @@ describe('the pieces around it', () => {
       e.scroll(60);
       await e.resize();
       expect(scrolls).toEqual([4]);
+    });
+
+    it('once it has settled, a scroll is the user’s again', async () => {
+      const e = await find();
+      await e.resize();
+      await e.settled();
+      scrolls.length = 0;
+      e.scroll(500);
+      await e.resize();
+      await e.settled();
+      expect(scrolls).toEqual([]);
     });
 
     it('a scroll by the new line breaks is not the user’s', async () => {
