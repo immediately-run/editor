@@ -313,6 +313,42 @@ describe('closing', () => {
     });
   });
 
+  describe('at a match, after a reload that makes a line before it longer', () => {
+    const reloaded = async (...texts: string[]) => {
+      const e = open('one\ntwo\nthree');
+      vi.spyOn(e.view, 'scrollSnapshot').mockReturnValue(EditorView.scrollIntoView(0));
+      await e.find('three');
+      texts.forEach((text, i) => e.load(text, id(1, i + 2)));
+      scrolls.length = 0;
+      return e;
+    };
+
+    it.each([
+      ['', ['one, and more\ntwo\nthree']],
+      [' twice, the second before the first was searched', ['one!\ntwo\nthree', 'one, and more\ntwo\nthree']],
+    ])('stays at that match%s', async (_, texts) => {
+      const e = await reloaded(...texts);
+      await settle();
+      expect(e.at()).toBe('1 of 1');
+      e.finder.close();
+      expect([scrolls, e.selection()]).toEqual([[18], [18, 23]]);
+    });
+
+    it('goes back if the match is no longer in that line', async () => {
+      const e = await reloaded('one, three\ntwo\nfour!');
+      await settle();
+      expect(e.at()).toBe('- of 1');
+      e.finder.close();
+      expect(scrolls).toEqual([0]);
+    });
+
+    it('goes back at once if the line is gone', async () => {
+      const e = await reloaded('one, and more');
+      e.finder.close();
+      expect(scrolls).toEqual([0]);
+    });
+  });
+
   it('starts afresh the next time', async () => {
     const e = open('one two');
     await e.find('zzz');
@@ -432,6 +468,14 @@ describe('what others do to the text', () => {
     expect(e.at()).toBe('- of 2');
     e.finder.move('next');
     expect(e.at()).toBe('2 of 2');
+  });
+
+  it('goes on from the same line after a reload, also without a match there', async () => {
+    const e = open('one\none\n\ntwo\none', [9, 9]);
+    await e.find('zzz');
+    e.load('one one one\none\n\ntwo\none', id(1, 2));
+    await e.find('one');
+    expect(e.at()).toBe('5 of 5');
   });
 
   it('closing and resizing before a reloaded file is searched do not use the old place', async () => {

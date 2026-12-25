@@ -28,8 +28,8 @@ export interface SearchPlace {
   matches: MatchList | null;
   /** In offsets of this text. One of `matches`, once those are known. */
   current: MatchRange | null;
-  /** The current match before the file was reloaded. Something else may be there now: it is
-   *  current again only if it turns out to be one of the matches. */
+  /** Where the match that was current before a reload would be now. Something else may be there:
+   *  it is current again only if it turns out to be one of the matches. */
   was: MatchRange | null;
   /** Where to look from when there is no current match. */
   at: number;
@@ -122,16 +122,18 @@ export function resumeSearch({ doc }: EditorState, last: EditorState): Transacti
   const place = searchPlace(last);
   if (!place) return null;
   const { at, then, back, selection } = place;
-  const match = place.current ?? place.was;
   // The new state has the caret at the start. If closing no longer goes back, that one stays,
   // as after any reload: the user may have scrolled away from the old one.
   const kept = selection === 'here' ? back && last.selection.main : selection;
   const move = (position: number) => onSameLine(position, last.doc, doc);
+  const match = place.current ?? place.was;
+  const was = match && { from: move(match.from), to: move(match.to) };
   return {
     effects: setPlace.of({
       ...NOWHERE,
-      was: match && match.to <= doc.length ? match : null,
-      at: Math.min(match?.from ?? at, doc.length),
+      // Nothing is left of it if its line is gone.
+      was: was && was.from < was.to ? was : null,
+      at: was?.from ?? move(at),
       then,
       back: back && scrollOnSameLine(back, last.doc, doc),
       selection: kept && EditorSelection.range(move(kept.anchor), move(kept.head)),
