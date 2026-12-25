@@ -201,6 +201,9 @@ describe('More', () => {
     openMenu();
     e.set({ access: 'unavailable' });
     expect(menu()).toBeNull();
+    // Nor does it open by itself when the same document comes back.
+    e.set({ access: 'edit' });
+    expect(menu()).toBeNull();
   });
 });
 

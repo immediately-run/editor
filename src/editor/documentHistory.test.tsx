@@ -295,4 +295,29 @@ describe('DocumentCommands', () => {
     act(() => void e.commands.undo(token));
     expect(e.text()).toBe('original A');
   });
+
+  it('undoes and redoes on the first try while a phone’s keyboard holds the last word open', () => {
+    const e = mountView();
+    e.type('!');
+    // As a browser does: leaving the text ends the composition.
+    let open = false;
+    vi.spyOn(e.view, 'composing', 'get').mockImplementation(() => open);
+    e.view.contentDOM.addEventListener('blur', () => (open = false));
+    act(() => e.view.focus());
+
+    for (const [verb, text] of [['undo', 'original A'], ['redo', 'original A!']] as const) {
+      open = true;
+      act(() => void expect(e.commands[verb](e.commands.getSnapshot()!.token)).toBe(true));
+      expect(e.text()).toBe(text);
+      expect(e.view.contentDOM).toHaveFocus();
+    }
+  });
+
+  it('leaves the composition and the focus alone when it cannot edit anyway', () => {
+    const e = mountView({ access: 'read-only' });
+    vi.spyOn(e.view, 'composing', 'get').mockReturnValue(true);
+    const blur = vi.spyOn(e.view.contentDOM, 'blur');
+    expect(e.commands.undo(e.commands.getSnapshot()!.token)).toBe(false);
+    expect(blur).not.toHaveBeenCalled();
+  });
 });

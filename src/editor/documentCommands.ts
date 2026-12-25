@@ -62,12 +62,12 @@ export class DocumentCommands {
    *  does not refuse it: undo always means the latest one. */
   undo = (document: DocumentIdentity): boolean => {
     const view = this.viewOf(document);
-    return view !== null && this.canEdit(view) && undo(view);
+    return view !== null && this.readyForHistory(view) && undo(view);
   };
 
   redo = (document: DocumentIdentity): boolean => {
     const view = this.viewOf(document);
-    return view !== null && this.canEdit(view) && redo(view);
+    return view !== null && this.readyForHistory(view) && redo(view);
   };
 
   selectAll = (document: DocumentIdentity): boolean => {
@@ -84,6 +84,16 @@ export class DocumentCommands {
 
   private viewOf(document: DocumentIdentity): EditorView | null {
     return this.snapshot && sameDocument(document, this.snapshot.token) ? this.view : null;
+  }
+
+  /** A phone's keyboard keeps the word being typed open as a composition, which is just
+   *  when Undo is wanted. Leaving the text ends it. */
+  private readyForHistory(view: EditorView): boolean {
+    if (this.access === 'edit' && view.composing) {
+      view.contentDOM.blur();
+      view.focus();
+    }
+    return this.canEdit(view);
   }
 
   private canEdit(view: EditorView): boolean {

@@ -38,6 +38,8 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
   // The document the menu is open for. Another one closes it.
   const [menuFor, setMenuFor] = useState<DocumentIdentity | null>(null);
   const menuOpen = menuFor !== null && snapshot !== null && sameDocument(menuFor, snapshot.token);
+  // For good: it must not open by itself when that document comes back.
+  if (menuFor && !menuOpen) setMenuFor(null);
 
   const host: ToolbarHost = { commands, snapshot, path, announce, focusMore };
   const find = useFindFeature(host);
