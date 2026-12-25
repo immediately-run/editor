@@ -7,7 +7,7 @@
 // and reports the new text up via `onChange`; persistence is debounced upstream.
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { EditorState, Compartment, type Extension } from "@codemirror/state";
+import { ChangeSet, EditorState, Compartment, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { baseExtensions } from "./codemirrorSetup";
@@ -59,14 +59,22 @@ export interface CodeMirrorViewProps {
   onChange: (next: string) => void;
 }
 
-/** What scrolls back to the line that is on top now. `null` in a hidden pane: that says it is
- *  at the start, but the browser scrolls it back when it is shown. */
+/** The line that is on top now, as what scrolls back to it in a `next` text. `null` in a hidden
+ *  pane: that says it is at the start, but the browser scrolls it back when it is shown. */
 function placeOf(view: EditorView) {
   if (view.scrollDOM.clientHeight === 0) return null;
   // The last reload may not have been drawn yet. Asking for the layout finishes that; until
   // then the snapshot would be of the guessed one.
   view.elementAtHeight(0);
-  return view.scrollSnapshot();
+  const { doc } = view.state;
+  const snapshot = view.scrollSnapshot();
+  const { number, from } = doc.lineAt(snapshot.value.range.from);
+  // The snapshot has an offset, and a change further up makes that another line. So move it
+  // to where the line with this number starts, or to the end of a text that has fewer.
+  return (next: Text) => {
+    const to = number <= next.lines ? next.line(number).from : next.length;
+    return snapshot.map(ChangeSet.of({ from: 0, to: from, insert: next.slice(0, to) }, doc.length));
+  };
 }
 
 export function CodeMirrorView({
@@ -133,8 +141,8 @@ export function CodeMirrorView({
     if (!v || (shown.current && sameDocument(shown.current, identity))) return;
     const now = latest.current;
     // A reload of the same file keeps the reader's place; another file starts on top. The
-    // place is a line: a number of pixels is another one in a new state, which has yet to
-    // measure its lines.
+    // place is a line number: a number of pixels is another line in a new state, which has yet
+    // to measure its lines.
     const reloaded = shown.current?.epoch === identity.epoch;
     const place = reloaded ? placeOf(v) : null;
     v.setState(
@@ -158,7 +166,7 @@ export function CodeMirrorView({
         ],
       }),
     );
-    if (place) v.dispatch({ effects: place });
+    if (place) v.dispatch({ effects: place(v.state.doc) });
     if (!reloaded) v.scrollDOM.scrollTop = 0;
     shown.current = identity;
     now.commands.show(v, identity, now.access);
