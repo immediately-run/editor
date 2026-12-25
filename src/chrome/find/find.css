@@ -1,8 +1,9 @@
 /* The Find bar. It stands where the toolbar's row was, and uses its buttons. */
 .ed-find {
   container-type: inline-size;
-  /* However little a phone's keyboard leaves, a line of the text stays in sight. */
-  max-height: calc(100dvh - 3.5em);
+  /* However little a phone's keyboard leaves, a line of the text stays in sight. But one row of
+     the bar always does: with enlarged text, those 3.5em can be the whole pane. */
+  max-height: max(var(--tool), 100dvh - 3.5em);
   overflow-y: auto;
 }
 .ed-find-row {
