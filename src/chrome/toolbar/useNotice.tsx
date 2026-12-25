@@ -13,6 +13,8 @@ export function useNotice(
   commands: DocumentCommands,
 ): { button: ReactNode; sheet: ReactNode } {
   const button = useRef<HTMLButtonElement>(null);
+  /** Whether the button had the focus when it was pressed. A pointer leaves that elsewhere. */
+  const byKeyboard = useRef(false);
   // The label of the notice that the sheet is open for. Another one closes it, for good; so does
   // another file, because there is no document while that loads.
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -31,17 +33,24 @@ export function useNotice(
           opens="dialog"
           keepsFocus
           expanded={open}
-          onPress={() => setOpenFor(label)}
+          onPress={() => {
+            byKeyboard.current = button.current === window.document.activeElement;
+            setOpenFor(label);
+          }}
         />
       </div>
     ),
     sheet: open && (
       <NoticeSheet
         notice={notice}
-        onClose={() => setOpenFor(null)}
+        onClose={() => {
+          setOpenFor(null);
+          // The pane may have grown meanwhile, and a hidden button does not get the focus back.
+          if (byKeyboard.current && button.current?.getClientRects().length === 0) commands.focus(document);
+        }}
         onChosen={() => {
           // The button goes away with the notice.
-          if (button.current === window.document.activeElement) commands.focus(document);
+          if (byKeyboard.current) commands.focus(document);
         }}
       />
     ),

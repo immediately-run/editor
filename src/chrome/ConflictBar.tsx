@@ -24,13 +24,13 @@ export function ConflictBar({ path, mine, theirs, onKeepMine, onTakeTheirs }: Co
   return (
     <>
       {/* Not the text below, which a low pane hides: it would be read again with every phone
-          keyboard that closes. */}
+          keyboard that closes. That one is for the eyes only. */}
       <div className="ed-visually-hidden" role="alert">
         {baseName(path)} {CONFLICT_TEXT}
       </div>
       <div className="conflict" role="group" aria-label="File changed on disk">
         <div className="conflict-row">
-          <span className="conflict-msg">
+          <span className="conflict-msg" aria-hidden>
             <AlertTriangle size={14} />
             <strong>{baseName(path)}</strong> {CONFLICT_TEXT}
           </span>

@@ -81,7 +81,8 @@
 .ed-toolbar .ed-notice {
   display: none;
 }
-.ed-notice-urgent .ed-tool {
+.ed-notice-urgent .ed-tool,
+.ed-notice-urgent .ed-tool:not([aria-disabled='true']):hover {
   background: var(--danger-bg);
   color: var(--danger);
 }
@@ -89,8 +90,10 @@
   .ed-toolbar .ed-notice {
     display: flex;
   }
-  /* Only where there is a row for that button. */
-  :is(.conflict, .ed-readonly-note):has(~ .ed-toolbar .ed-notice) {
+  /* Never a conflict without its button. The other one stays away while the next file loads and
+     has no button yet: the text would jump. */
+  .conflict:has(~ .ed-toolbar .ed-notice),
+  .ed-readonly-note:has(~ .ed-toolbar) {
     display: none;
   }
 }
@@ -111,7 +114,8 @@
   max-height: none;
   overflow: visible;
 }
-@media (max-width: 479px) {
+/* Up to where the buttons fit in one row with their icons. */
+@media (max-width: 519px) {
   .ed-ask.ed-ask-notice {
     padding: 0 8px;
   }

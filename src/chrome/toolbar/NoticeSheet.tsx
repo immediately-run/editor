@@ -22,10 +22,15 @@ export interface Notice {
 
 export interface NoticeSheetProps {
   notice: Notice;
+  /** It has been closed without a choice, and the focus is back where it was. */
   onClose: () => void;
   /** The sheet is closed and the focus back where it was, but nothing has changed yet. */
   onChosen: () => void;
 }
+
+/** A second tap this soon was meant for the button that opened the sheet. Not every browser counts
+ *  taps in `detail`. */
+const SECOND_TAP_MS = 300;
 
 const scrollTo = (element: Element | null) => element?.scrollIntoView();
 
@@ -37,8 +42,13 @@ export function NoticeSheet({ notice, onClose, onChosen }: NoticeSheetProps) {
   const later = useRef<HTMLButtonElement>(null);
   const [titleId, textId] = [useId(), useId()];
 
-  // Not on a choice, which cannot be undone.
-  useLayoutEffect(() => later.current!.focus({ preventScroll: true }), []);
+  const openedAt = useRef(0);
+
+  useLayoutEffect(() => {
+    openedAt.current = performance.now();
+    // Not on a choice, which cannot be undone.
+    later.current!.focus({ preventScroll: true });
+  }, []);
 
   return (
     <dialog
@@ -51,7 +61,7 @@ export function NoticeSheet({ notice, onClose, onChosen }: NoticeSheetProps) {
     >
       <h2 id={titleId}>{title}</h2>
       <div className="ed-ask-actions">
-        <button type="button" className="btn ghost" ref={later} onClick={onClose}>
+        <button type="button" className="btn ghost" ref={later} onClick={() => dialog.current!.close()}>
           Close
         </button>
         {diff && (
@@ -66,7 +76,7 @@ export function NoticeSheet({ notice, onClose, onChosen }: NoticeSheetProps) {
             className="btn"
             onClick={(e) => {
               // The second click of a double click on the button that opened this.
-              if (e.detail > 1) return;
+              if (e.detail > 1 || performance.now() - openedAt.current < SECOND_TAP_MS) return;
               dialog.current!.close();
               onChosen();
               run();

@@ -113,10 +113,12 @@ export function FindBar({ finder, find, document, history, replace, notice, anno
     e.preventDefault();
   };
 
-  /** A pane that changes its size hides some buttons, and the browser then takes the focus off
-   *  them. Without it, Escape would not close Find any more. */
+  /** A pane that changes its size hides some buttons, and so does a notice. The browser then takes
+   *  the focus off them. Without it, Escape would not close Find any more. */
   const onBlur = ({ target, relatedTarget }: FocusEvent) => {
-    if (side && !relatedTarget && target.getClientRects().length === 0) replace.edit(side);
+    if (relatedTarget || target.getClientRects().length > 0) return;
+    if (side) replace.edit(side);
+    else field.current?.focus();
   };
 
   const arrow = (direction: Direction) => {

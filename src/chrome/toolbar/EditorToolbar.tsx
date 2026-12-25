@@ -103,7 +103,14 @@ export function EditorToolbar({ commands, path, notice = null }: EditorToolbarPr
               {historyButton('redo', snapshot.token)}
             </div>
             {/* Always there: a group that comes later is not measured. */}
-            <div>{folded.button}</div>
+            <div
+              onBlur={({ target, relatedTarget }) => {
+                // A pane that grows hides it, and the browser takes the focus off it.
+                if (!relatedTarget && target.getClientRects().length === 0) commands.focus(snapshot.token);
+              }}
+            >
+              {folded.button}
+            </div>
             <div>
               {find?.controls}
               {duplicate?.controls}

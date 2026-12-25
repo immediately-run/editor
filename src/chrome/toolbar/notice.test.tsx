@@ -30,6 +30,7 @@ async function conflict() {
 async function openSheet() {
   const e = await conflict();
   press(CHANGED);
+  await wait(300);
   return e;
 }
 
@@ -130,21 +131,67 @@ describe('a conflict', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('a second tap soon after the first chooses nothing, also where taps are not counted', async () => {
+    const e = await conflict();
+    press(CHANGED);
+    await wait(299);
+    fireEvent.click(inSheet('Take theirs'), { detail: 1 });
+    await wait(1000);
+    expect(sheet()).toBeInTheDocument();
+    expect(e.text()).toBe('mine');
+    fireEvent.click(inSheet('Take theirs'), { detail: 1 });
+    await wait();
+    expect(e.text()).toBe('theirs');
+  });
+
   it('the button leaves the focus where it is when it is pressed', async () => {
     await conflict();
     expect(fireEvent.mouseDown(button(CHANGED))).toBe(false);
   });
 
   it('a choice made with the keyboard ends in the text, because the button is gone', async () => {
-    const e = await openSheet();
-    // The browser gives the focus back as the sheet closes.
-    vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementationOnce(function (this: HTMLDialogElement) {
-      this.open = false;
-      button(CHANGED).focus();
-    });
+    const e = await conflict();
+    act(() => button(CHANGED).focus());
+    press(CHANGED);
+    await wait(300);
     fireEvent.click(inSheet('Keep mine'));
     await wait();
     expect(e.view.contentDOM).toHaveFocus();
+  });
+
+  it.each([
+    ['goes to the text, if the button had it and is hidden by now', true, false],
+    ['is left to the browser, if the button is on show', true, true],
+    ['is left to the browser, if something else had it: a phone would open its keyboard', false, false],
+  ])('the focus after closing the sheet %s', async (_, byKeyboard, onShow) => {
+    const e = await conflict();
+    const boxes = (onShow ? [{}] : []) as unknown as DOMRectList;
+    vi.spyOn(button(CHANGED), 'getClientRects').mockReturnValue(boxes);
+    if (byKeyboard) act(() => button(CHANGED).focus());
+    press(CHANGED);
+    fireEvent.click(inSheet('Close'));
+    await wait();
+    expect(sheet()).toBeNull();
+    if (byKeyboard && !onShow) expect(e.view.contentDOM).toHaveFocus();
+    else expect(e.view.contentDOM).not.toHaveFocus();
+  });
+
+  it.each([
+    ['the button', 'Find', CHANGED],
+    ['Previous match', 'Find', 'Previous match'],
+    ['the button', 'text', CHANGED],
+  ])('hiding %s gives the focus to the %s', async (_, to, hidden) => {
+    const e = await conflict();
+    if (to === 'Find') press('Find');
+    const boxes = vi.spyOn(button(hidden), 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    act(() => button(hidden).focus());
+    act(() => button(hidden).blur());
+    expect(document.body).toHaveFocus();
+    act(() => button(hidden).focus());
+    // The browser does this when the stylesheet hides it.
+    boxes.mockReturnValue([] as unknown as DOMRectList);
+    act(() => button(hidden).blur());
+    expect(to === 'Find' ? field() : e.view.contentDOM).toHaveFocus();
   });
 
   it('a choice made from the Find field leaves the focus there', async () => {
@@ -152,6 +199,7 @@ describe('a conflict', () => {
     press('Find');
     await type('mine');
     press(CHANGED);
+    await wait(300);
     vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementationOnce(function (this: HTMLDialogElement) {
       this.open = false;
       field().focus();
@@ -172,6 +220,20 @@ describe('a conflict', () => {
     e.rerender();
     await wait();
     expect(sheet()).toBeNull();
+  });
+
+  it('the sheet does not turn into the one about a read-only file, and closes before it goes away', async () => {
+    const e = await openSheet();
+    const dialog = sheet() as HTMLDialogElement;
+    mountAs('ro');
+    e.rerender();
+    // Somebody else writes what I have, so there is nothing left to choose.
+    changeOutside('/a.md', 'mine');
+    await wait();
+    expect(button('Read-only')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sheet()).toBeNull();
+    expect(dialog.open).toBe(false);
   });
 
   it('offers Previous match in Options, for a bar that is too narrow for both', async () => {
