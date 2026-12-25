@@ -24,6 +24,9 @@ export interface SearchPlace {
   matches: MatchList | null;
   /** In offsets of this text. One of `matches`, once those are known. */
   current: MatchRange | null;
+  /** The current match before the file was reloaded. Something else may be there now: it is
+   *  current again only if it turns out to be one of the matches. */
+  was: MatchRange | null;
   /** Where to look from when there is no current match. */
   at: number;
   /** What to do as soon as the matches are known. */
@@ -49,13 +52,16 @@ function follow(place: SearchPlace, tr: Transaction): SearchPlace {
   const typed = (tr.isUserEvent('input') || tr.isUserEvent('delete')) && !tr.isUserEvent('input.replace');
   if (tr.docChanged && !typed) {
     const to = (position: number, side: 1 | -1) => tr.changes.mapPos(position, side);
-    const { current } = place;
-    const moved = current && { from: to(current.from, 1), to: to(current.to, -1) };
+    const move = (range: MatchRange | null) => {
+      const moved = range && { from: to(range.from, 1), to: to(range.to, -1) };
+      return moved && moved.from < moved.to ? moved : null;
+    };
     return {
       ...place,
       matches: null,
-      current: moved && moved.from < moved.to ? moved : null,
-      at: moved ? moved.from : to(place.at, 1),
+      current: move(place.current),
+      was: move(place.was),
+      at: to(place.current?.from ?? place.at, 1),
       wrapped: null,
       back: place.back?.map(tr.changes) ?? null,
     };
@@ -64,6 +70,7 @@ function follow(place: SearchPlace, tr: Transaction): SearchPlace {
   return {
     matches: tr.docChanged ? null : place.matches,
     current: null,
+    was: null,
     at: tr.newSelection.main.from,
     then: null,
     wrapped: null,
@@ -73,7 +80,15 @@ function follow(place: SearchPlace, tr: Transaction): SearchPlace {
 
 export const searchPlace = (state: EditorState): SearchPlace | null => state.field(placeField, false) ?? null;
 
-const NOWHERE: SearchPlace = { matches: null, current: null, at: 0, then: null, wrapped: null, back: null };
+const NOWHERE: SearchPlace = {
+  matches: null,
+  current: null,
+  was: null,
+  at: 0,
+  then: null,
+  wrapped: null,
+  back: null,
+};
 
 /** Search from the selection. `back` is the scroll position to return to. */
 export const startSearch = (state: EditorState, back: StateEffect<unknown> | null): TransactionSpec => ({
@@ -82,9 +97,18 @@ export const startSearch = (state: EditorState, back: StateEffect<unknown> | nul
 
 /** Go on in a document that was reloaded. Its state is new, so `last` is where the search was
  *  in the old text. That may be longer than this one, and its matches mean nothing here. */
-export const resumeSearch = (state: EditorState, last: SearchPlace): TransactionSpec => ({
-  effects: setPlace.of({ ...NOWHERE, at: Math.min(last.current?.from ?? last.at, state.doc.length), then: last.then }),
-});
+export function resumeSearch(state: EditorState, { current, was, at, then }: SearchPlace): TransactionSpec {
+  const { length } = state.doc;
+  const last = current ?? was;
+  return {
+    effects: setPlace.of({
+      ...NOWHERE,
+      was: last && last.to <= length ? last : null,
+      at: Math.min(last?.from ?? at, length),
+      then,
+    }),
+  };
+}
 
 /** The user is looking for something else: show the first match as soon as there is one. */
 export function searchAgain(state: EditorState): TransactionSpec | null {
@@ -96,9 +120,9 @@ export function searchAgain(state: EditorState): TransactionSpec | null {
 export function foundMatches(state: EditorState, matches: MatchList, room: number): TransactionSpec | null {
   const place = searchPlace(state);
   if (!place) return null;
-  const known = { ...place, matches, then: null };
+  const known = { ...place, matches, was: null, then: null };
   if (place.then === 'show') return goTo(known, first(matches, place.at), room);
-  const { current } = place;
+  const current = place.current ?? place.was;
   const index = current ? matches.indexFrom(current.from) : matches.length;
   const kept = index < matches.length && sameRange(matches.at(index), current) ? current : null;
   const settled = { ...known, current: kept };
@@ -119,7 +143,7 @@ export function endSearch(state: EditorState, room: number): TransactionSpec {
   const done = setPlace.of(null);
   if (place?.current) {
     const { from, to } = place.current;
-    return { effects: [done, intoView(place.current, room)], selection: { anchor: from, head: to } };
+    return { effects: [done, ...intoView(place.current, room)], selection: { anchor: from, head: to } };
   }
   return { effects: place?.back ? [done, place.back] : done };
 }
@@ -161,13 +185,18 @@ function goTo(
 ): TransactionSpec {
   const current = index === null ? null : place.matches!.at(index);
   const placed = setPlace.of({ ...place, current, wrapped });
-  return { effects: current ? [placed, intoView(current, room)] : placed };
+  return { effects: current ? [placed, ...intoView(current, room)] : placed };
 }
 
 /** With a line or two around it. `room` is what `roomAroundLine` says: a larger margin would
  *  push the match itself out of a low pane. */
-const intoView = ({ from }: MatchRange, room: number) =>
-  EditorView.scrollIntoView(from, { y: 'nearest', yMargin: Math.min(room, 40) });
+const intoView = ({ from }: MatchRange, room: number): StateEffect<unknown>[] => [
+  EditorView.scrollIntoView(from, { y: 'nearest', yMargin: Math.min(room, 40) }),
+  shown.of(null),
+];
+
+/** Comes with every scroll to the current match. */
+const shown = StateEffect.define<null>();
 
 /** The pixels above and below a line in the middle of the pane. */
 export const roomAroundLine = (view: EditorView): number =>
@@ -175,11 +204,18 @@ export const roomAroundLine = (view: EditorView): number =>
 
 // --- keeping it on screen ----------------------------------------------------
 
+/** How long the text may still move by itself after the pane has got another size. CodeMirror
+ *  only guesses the height of a line outside the screen, until it draws it. */
+const SETTLE_MS = 100;
+
 /** Keeps the current match on screen when the pane gets another size: a phone's keyboard opens
  *  and closes, and the phone turns. Not if the user has scrolled away from the match. */
 const keepOnScreen = ViewPlugin.fromClass(
   class {
-    private onScreen = true;
+    /** Whether the match was on screen before the pane got its present size. */
+    private onScreen = false;
+    /** Runs while the pane settles. Scrolling is not the user's then. */
+    private settling: ReturnType<typeof setTimeout> | undefined;
     private readonly view: EditorView;
 
     constructor(view: EditorView) {
@@ -187,33 +223,60 @@ const keepOnScreen = ViewPlugin.fromClass(
       window.addEventListener('resize', this.resized);
     }
 
-    update(update: ViewUpdate) {
-      // Whoever sets a current match also scrolls to it.
-      if (searchPlace(update.state)?.current !== searchPlace(update.startState)?.current) this.onScreen = true;
+    update({ transactions, state, startState }: ViewUpdate) {
+      if (transactions.some((tr) => tr.effects.some((effect) => effect.is(shown)))) this.onScreen = true;
+      // An edit moved it, or it was found again after a reload. Nothing scrolled to it.
+      else if (searchPlace(state)?.current !== searchPlace(startState)?.current) this.lookLater();
     }
 
-    scrolled() {
-      const current = searchPlace(this.view.state)?.current;
-      if (!current) return;
+    look() {
+      const current = this.current();
+      if (!current || this.settling !== undefined) return;
       const match = this.view.coordsAtPos(current.from);
       const pane = this.view.scrollDOM.getBoundingClientRect();
       this.onScreen = match !== null && match.bottom > pane.top && match.top < pane.bottom;
     }
 
+    private current() {
+      return searchPlace(this.view.state)?.current ?? null;
+    }
+
+    /** When the text has its new layout, unless there is another current match by then. */
+    private lookLater() {
+      const current = this.current();
+      const read = () => {
+        if (this.current() === current) this.look();
+      };
+      if (current) this.view.requestMeasure({ key: this, read });
+    }
+
+    private show() {
+      const current = this.current();
+      if (current) this.view.dispatch({ effects: intoView(current, roomAroundLine(this.view)) });
+    }
+
     private readonly resized = () => {
-      const { view } = this;
-      const current = searchPlace(view.state)?.current;
-      if (current && this.onScreen) view.dispatch({ effects: intoView(current, roomAroundLine(view)) });
+      if (!this.onScreen) {
+        this.lookLater();
+        return;
+      }
+      clearTimeout(this.settling);
+      this.settling = setTimeout(() => {
+        this.settling = undefined;
+        this.show();
+      }, SETTLE_MS);
+      this.show();
     };
 
     destroy() {
+      clearTimeout(this.settling);
       window.removeEventListener('resize', this.resized);
     }
   },
   {
     eventObservers: {
       scroll() {
-        this.scrolled();
+        this.look();
       },
     },
   },
