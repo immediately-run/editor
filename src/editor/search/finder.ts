@@ -6,6 +6,7 @@
 // which text it is for, and is refused by any other. Nothing here writes, asks the host or
 // remembers a query.
 
+import type { EditorState } from '@codemirror/state';
 import type { DocumentSnapshot, DocumentCommands } from '../documentCommands';
 import type { DocumentToken } from '../../core/documentIdentity';
 import { MatchScanner, type ScanResult } from './matches';
@@ -20,7 +21,6 @@ import {
   showMatch,
   startSearch,
   type Direction,
-  type SearchPlace,
 } from './searchPlace';
 
 export interface FindInputs {
@@ -56,8 +56,8 @@ export class Finder {
   private inputs: FindInputs | null = null;
   /** The file being searched, in the numbering of `DocumentIdentity`. */
   private epoch = 0;
-  /** Where the search last was, for when the file is reloaded. */
-  private place: SearchPlace | null = null;
+  /** The editor as it last was with this search, for when the file is reloaded. */
+  private last: EditorState | null = null;
   /** The text that was scanned last, or is being scanned. */
   private scanned: DocumentToken | null = null;
   private result: ScanResult<DocumentToken> | null = null;
@@ -164,13 +164,13 @@ export class Finder {
     // For good: it must not open by itself when that file comes back.
     if (this.inputs && now?.token.epoch !== this.epoch) this.reset();
     if (this.inputs && now) {
+      const { last } = this;
       // The file was reloaded. This call comes back here, with a place.
-      if (!now.search && this.place) {
-        const last = this.place;
+      if (!now.search && last) {
         this.commands.dispatch(now.token, (state) => resumeSearch(state, last));
         return;
       }
-      this.place = now.search;
+      this.last = now.search && this.commands.read(now.token, (state) => state);
       if (now.token !== this.scanned) void this.scan(now.token, this.inputs);
       this.refresh(now, this.inputs);
     }
@@ -218,7 +218,7 @@ export class Finder {
   private reset(): void {
     this.scanner.cancel();
     clearTimeout(this.waiting);
-    this.inputs = this.scanned = this.result = this.place = null;
+    this.inputs = this.scanned = this.result = this.last = null;
     if (!this.view) return;
     this.view = null;
     this.emit();

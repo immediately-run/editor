@@ -60,6 +60,8 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
   has the query and the scan; the editor state has the matches, the current one and the way
   back (`searchPlace.ts`), so edits move them along. Any other move of the selection is the
   user's or a jump to a build error, and the search follows it.
+- **A reload keeps the reader's place** by the number of the line (`src/editor/sameLine.ts`):
+  what the view shows, the current match, and where closing Find goes back to.
 - **Replacing goes through a preview** (`src/editor/search/replacement.ts`). It uses the
   ranges of one scan (`matches.ts`), applies them as one undo step or not at all, and returns
   a receipt that can undo that step until the document changes again. `Replacer`
