@@ -87,8 +87,12 @@ not on `main` yet and have documented stand-ins here:
 
 The decision logic is pure and unit-tested (`src/core/*.test.ts`): the conflict state
 machine, the readiness race, diagnostics mapping, the debounce flush/cancel, language
-selection, and the working-tree resolver. The React surface has jsdom smoke tests
+selection, the working-tree resolver, and the naming and states of "Duplicate file…"
+(`copyName.ts`, `duplicate.ts`). The React surface has jsdom smoke tests
 (`src/App.test.tsx`).
+
+`src/chrome/duplicate/DuplicateDialog.tsx` is not connected to the app yet (IR-236). It
+gets its host as a `CopyPort`; `src/test/fakeCopyHost.ts` is one to test against.
 
 ```sh
 npm install
