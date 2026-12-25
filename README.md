@@ -42,6 +42,8 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
   never touched. A clean buffer re-reads silently. This is the code-integrity
   invariant: the editor anchors "Save to GitHub", so silent byte-substitution into the
   about-to-be-saved buffer is rejected (`src/core/buffer.ts`, threat M6).
+  In a pane up to 260 px high this notice and the read-only one fold into a button in the row
+  of the toolbar or the Find bar, with the same choices in a sheet (`useNotice`).
 - **One document, one history.** Every load, silent reload and *take theirs* starts a new
   document (`src/core/documentIdentity.ts`) with a new CodeMirror state, so undo never
   reaches into another file and showing text is never mistaken for an edit. Theme, layout

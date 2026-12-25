@@ -11,11 +11,13 @@ export interface ToolButtonProps {
   /** For a control that opens something; the others leave the focus, and with it a phone's
    *  keyboard and the selection handles, where they are. */
   opens?: 'dialog';
+  /** Leaves the focus as well, although it opens something: that gives the focus back. */
+  keepsFocus?: boolean;
   expanded?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
-export function ToolButton({ icon, label, shortcut, refusal, onPress, opens, expanded, ref }: ToolButtonProps) {
+export function ToolButton({ icon, label, shortcut, refusal, onPress, opens, keepsFocus, expanded, ref }: ToolButtonProps) {
   return (
     <button
       type="button"
@@ -25,7 +27,7 @@ export function ToolButton({ icon, label, shortcut, refusal, onPress, opens, exp
       aria-disabled={!!refusal}
       aria-haspopup={opens}
       aria-expanded={expanded}
-      onMouseDown={(e) => !opens && e.preventDefault()}
+      onMouseDown={(e) => (!opens || keepsFocus) && e.preventDefault()}
       onClick={onPress}
     >
       {icon}

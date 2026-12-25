@@ -15,6 +15,9 @@ export interface ToolbarHost {
   announce(message: string): void;
   /** Undo and Redo, for a menu of a bar that takes the place of their buttons. */
   history: MenuEntry[];
+  /** The button that stands for the notice above the toolbar while the pane is low, if there is
+   *  one. A bar that takes the place of the row shows it. */
+  notice: ReactNode;
   /** Gives the focus back to More, for something that was opened from it. */
   focusMore(): void;
 }

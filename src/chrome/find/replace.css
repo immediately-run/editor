@@ -66,6 +66,13 @@
   .ed-find[data-side='with'] > .ed-find-row {
     min-width: 0;
   }
+  /* The button for a notice is one more, and nothing can be replaced until it is gone. */
+  .ed-find[data-notice][data-side='with'] > .ed-with {
+    min-width: min(50%, 100% - 7 * var(--tool) - 1em);
+  }
+  .ed-find[data-notice][data-side='with'] > .ed-with > div {
+    display: none;
+  }
 }
 /* Options has the buttons that the bar has no room for: "low" is a low pane, "small" one that is
    narrow as well. The menu is not in the bar, so this asks for the width of the page, which the
@@ -81,7 +88,8 @@
 }
 @media (max-width: 479px) and (max-height: 260px) {
   .ed-find[data-side='with'] > .ed-with > div,
-  .ed-find[data-side] .ed-find-previous {
+  .ed-find:is([data-side], [data-notice]) .ed-find-previous,
+  .ed-find[data-notice] .ed-find-row > .ed-find-switch {
     display: none;
   }
   .ed-more-small {

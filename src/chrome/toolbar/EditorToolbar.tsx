@@ -11,11 +11,13 @@ import type { DocumentCommands } from '../../editor/documentCommands';
 import { useDuplicateFeature } from '../duplicate/useDuplicateFeature';
 import { useFindFeature } from '../find/useFindFeature';
 import type { MenuEntry, ToolbarHost } from './feature';
+import type { Notice } from './NoticeSheet';
 import { APPLE } from './platform';
 import { ToolButton } from './ToolButton';
 import { ToolMenu } from './ToolMenu';
 import { useCompactRow } from './useCompactRow';
 import { useLiveStatus } from './useLiveStatus';
+import { useNotice } from './useNotice';
 import './toolbar.css';
 
 const HISTORY = {
@@ -26,9 +28,11 @@ const HISTORY = {
 export interface EditorToolbarProps {
   commands: DocumentCommands;
   path: string;
+  /** What is said above the toolbar, for a pane that is too low for that. */
+  notice?: Notice | null;
 }
 
-export function EditorToolbar({ commands, path }: EditorToolbarProps) {
+export function EditorToolbar({ commands, path, notice = null }: EditorToolbarProps) {
   const snapshot = useSyncExternalStore(commands.subscribe, commands.getSnapshot);
   const { announce, region } = useLiveStatus();
   const more = useRef<HTMLButtonElement>(null);
@@ -39,6 +43,8 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
   const menuOpen = menuFor !== null && snapshot !== null && sameDocument(menuFor, snapshot.token);
   // For good: it must not open by itself when that document comes back.
   if (menuFor && !menuOpen) setMenuFor(null);
+
+  const folded = useNotice(notice, snapshot?.token ?? null, commands);
 
   const historyEntry = (verb: 'undo' | 'redo'): MenuEntry => {
     const { label, keys, done } = HISTORY[verb];
@@ -58,6 +64,7 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
     path,
     announce,
     history: [history.undo, history.redo],
+    notice: folded.button,
     focusMore,
   };
   const find = useFindFeature(host);
@@ -95,6 +102,15 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
               {historyButton('undo', snapshot.token)}
               {historyButton('redo', snapshot.token)}
             </div>
+            {/* Always there: a group that comes later is not measured. */}
+            <div
+              onBlur={({ target, relatedTarget }) => {
+                // A pane that grows hides it, and the browser takes the focus off it.
+                if (!relatedTarget && target.getClientRects().length === 0) commands.focus(snapshot.token);
+              }}
+            >
+              {folded.button}
+            </div>
             <div>
               {find?.controls}
               {duplicate?.controls}
@@ -124,6 +140,7 @@ export function EditorToolbar({ commands, path }: EditorToolbarProps) {
           onClose={() => setMenuFor(null)}
         />
       )}
+      {folded.sheet}
       {find?.dialog}
       {duplicate?.dialog}
       {region}

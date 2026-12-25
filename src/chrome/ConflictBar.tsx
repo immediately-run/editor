@@ -4,56 +4,51 @@
 // user's keystrokes are never touched (the editor anchors "Save to GitHub", so a
 // silent byte-substitution into the about-to-be-saved buffer is a code-integrity
 // vector — spec §6 / threat M6).
+// In a low pane the stylesheet hides it, and a button in the toolbar has the same (IR-277).
 
 import { useState } from 'react';
 import { AlertTriangle, Check, Download, GitCompare } from 'lucide-react';
 import { baseName } from '../core/baseName';
+import { ConflictDiff, type ConflictDiffProps } from './ConflictDiff';
 
-export interface ConflictBarProps {
+export interface ConflictBarProps extends ConflictDiffProps {
   path: string;
-  /** The user's current (unsaved) buffer. */
-  mine: string;
-  /** The external bytes now on disk. */
-  theirs: string;
   onKeepMine: () => void;
   onTakeTheirs: () => void;
 }
 
+const CONFLICT_TEXT = 'changed on disk while you were editing. Saving is blocked until you choose.';
+
 export function ConflictBar({ path, mine, theirs, onKeepMine, onTakeTheirs }: ConflictBarProps) {
   const [showDiff, setShowDiff] = useState(false);
   return (
-    <div className="conflict" role="alertdialog" aria-label="File changed on disk">
-      <div className="conflict-row">
-        <span className="conflict-msg">
-          <AlertTriangle size={14} />
-          <strong>{baseName(path)}</strong> changed on disk while you were editing. Saving is
-          blocked until you choose.
-        </span>
-        <div className="conflict-actions">
-          <button type="button" className="btn" onClick={onKeepMine}>
-            <Check size={13} /> Keep mine
-          </button>
-          <button type="button" className="btn" onClick={onTakeTheirs}>
-            <Download size={13} /> Take theirs
-          </button>
-          <button type="button" className="btn ghost" onClick={() => setShowDiff((v) => !v)}>
-            <GitCompare size={13} /> {showDiff ? 'Hide diff' : 'Show diff'}
-          </button>
-        </div>
+    <>
+      {/* Not the text below, which a low pane hides: it would be read again with every phone
+          keyboard that closes. That one is for the eyes only. */}
+      <div className="ed-visually-hidden" role="alert">
+        {baseName(path)} {CONFLICT_TEXT}
       </div>
-      {showDiff && (
-        <div className="conflict-diff">
-          <div className="diff-col">
-            <div className="diff-head">Mine (unsaved)</div>
-            <pre>{mine}</pre>
-          </div>
-          <div className="diff-col">
-            <div className="diff-head">Theirs (on disk)</div>
-            <pre>{theirs}</pre>
+      <div className="conflict" role="group" aria-label="File changed on disk">
+        <div className="conflict-row">
+          <span className="conflict-msg" aria-hidden>
+            <AlertTriangle size={14} />
+            <strong>{baseName(path)}</strong> {CONFLICT_TEXT}
+          </span>
+          <div className="conflict-actions">
+            <button type="button" className="btn" onClick={onKeepMine}>
+              <Check size={13} /> Keep mine
+            </button>
+            <button type="button" className="btn" onClick={onTakeTheirs}>
+              <Download size={13} /> Take theirs
+            </button>
+            <button type="button" className="btn ghost" onClick={() => setShowDiff((v) => !v)}>
+              <GitCompare size={13} /> {showDiff ? 'Hide diff' : 'Show diff'}
+            </button>
           </div>
         </div>
-      )}
-    </div>
+        {showDiff && <ConflictDiff mine={mine} theirs={theirs} />}
+      </div>
+    </>
   );
 }
 

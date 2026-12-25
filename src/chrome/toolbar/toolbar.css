@@ -76,6 +76,61 @@
   }
 }
 
+/* ---- A notice in a low pane ---- */
+/* It would take the room of the text. A button in the row has it instead; see `useNotice`. */
+.ed-toolbar .ed-notice {
+  display: none;
+}
+.ed-notice-urgent .ed-tool,
+.ed-notice-urgent .ed-tool:not([aria-disabled='true']):hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+@media (max-height: 260px) {
+  .ed-toolbar .ed-notice {
+    display: flex;
+  }
+  /* Never a conflict without its button. The other one stays away while the next file loads and
+     has no button yet: the text would jump. */
+  .conflict:has(~ .ed-toolbar .ed-notice),
+  .ed-readonly-note:has(~ .ed-toolbar) {
+    display: none;
+  }
+}
+
+/* Its sheet: one row of buttons under the title, and the rest scrolls. */
+.ed-ask.ed-ask-notice {
+  width: min(560px, calc(100% - 16px));
+}
+.ed-ask-notice h2 {
+  margin: 6px 0 4px;
+}
+.ed-ask-notice .ed-ask-actions {
+  position: static;
+  padding: 0;
+}
+/* No scrolling within the scrolling. */
+.ed-ask-notice .conflict-diff {
+  max-height: none;
+  overflow: visible;
+}
+/* Up to where the buttons fit in one row with their icons. */
+@media (max-width: 519px) {
+  .ed-ask.ed-ask-notice {
+    padding: 0 8px;
+  }
+  .ed-ask-notice .ed-ask-actions {
+    gap: 4px;
+  }
+  .ed-ask-notice .btn {
+    flex: 1 1 auto;
+    padding: 6px 2px;
+  }
+  .ed-ask-notice .btn svg {
+    display: none;
+  }
+}
+
 /* ---- More ---- */
 .ed-more {
   inset: auto;

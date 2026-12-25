@@ -3,10 +3,11 @@
 //
 // A native modal `<dialog>`, for its focus trap, its Escape key, and the focus it gives back.
 
-import { useEffect, useId, useLayoutEffect, useRef, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, type SyntheticEvent } from 'react';
 import { baseName } from '../../core/baseName';
 import { enteredName, folderOf, nameProblem, siblingPath, stemLength, suggestCopyName } from '../../core/copyName';
 import type { CopyPort, CopySource, DuplicateState, DuplicateStep, OpenResult, Refusal } from '../../core/duplicate';
+import { useModal } from '../useModal';
 import { useDuplicate } from './useDuplicate';
 import './duplicate.css';
 
@@ -43,15 +44,9 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
   const flow = useDuplicate(source, siblings, port);
   const { step } = flow.state;
   const dialog = useRef<HTMLDialogElement>(null);
+  const modal = useModal(dialog, onClose);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    // Before the element goes away: only a dialog that closes gives the focus back.
-    return () => element.close();
-  }, []);
 
   // Never to a button: the second Enter of a double press would act on it.
   const { at } = step;
@@ -65,16 +60,15 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
   return (
     <dialog
       ref={dialog}
+      {...modal}
       className="dup"
       aria-labelledby={titleId}
       // Between sending and an answer there is nothing to cancel. The wait has an end.
       onCancel={(e) => at === 'creating' && e.preventDefault()}
       onClose={() => {
-        const element = dialog.current;
-        if (!element || element.open) return;
         // Chromium closes it all the same when Escape is pressed often enough.
-        if (at === 'creating') element.showModal();
-        else onClose();
+        if (at === 'creating' && !dialog.current?.open) dialog.current?.showModal();
+        else modal.onClose();
       }}
     >
       <h2 id={titleId} ref={heading} tabIndex={-1}>
@@ -150,13 +144,7 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      aria-busy={creating}
-      // Enter held down on a button below that hands the focus to the field must not go on to
-      // send the form.
-      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
-    >
+    <form onSubmit={submit} aria-busy={creating}>
       <label htmlFor={fieldId}>Name of the copy</label>
       <input
         id={fieldId}

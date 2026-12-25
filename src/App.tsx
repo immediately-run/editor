@@ -6,6 +6,7 @@
 // this is parity-in-isolation.
 
 import { useState } from "react";
+import { AlertTriangle, Check, Download, Lock } from "lucide-react";
 import {
   useEditorContext,
   useHostTheme,
@@ -16,12 +17,14 @@ import { useImagePreview } from "./hooks/useImagePreview";
 import { useBuildErrors } from "./hooks/useBuildErrors";
 import { useCaretRequest } from "./hooks/useCaretRequest";
 import { resolvePhase } from "./core/readiness";
+import { baseName } from "./core/baseName";
 import { toText } from "./core/textFormat";
 import { resolveAccess } from "./core/documentIdentity";
 import { CodeMirrorView } from "./editor/CodeMirrorView";
 import { DocumentCommands } from "./editor/documentCommands";
 import { ConflictBar } from "./chrome/ConflictBar";
 import { EditorToolbar } from "./chrome/toolbar/EditorToolbar";
+import type { Notice } from "./chrome/toolbar/NoticeSheet";
 import { ImageOverlay } from "./chrome/ImageOverlay";
 import { Placeholder } from "./chrome/Placeholder";
 import "./index.css";
@@ -77,6 +80,34 @@ export default function App() {
   const access = resolveAccess({ loaded, conflict: conflict !== null, writable });
   const errors = activeFile ? buildErrors : [];
 
+  // The same two notices again, for a pane that is too low for them.
+  const notice: Notice | null =
+    conflict && buffer
+      ? {
+          label: "Changed on disk",
+          icon: <AlertTriangle size={18} aria-hidden />,
+          urgent: true,
+          title: (
+            <>
+              <bdi>{baseName(buffer.path)}</bdi> changed on disk
+            </>
+          ),
+          text: "You were editing it. Saving is blocked until you choose.",
+          choices: [
+            { label: "Keep mine", icon: <Check size={13} />, run: resolveKeepMine },
+            { label: "Take theirs", icon: <Download size={13} />, run: resolveTakeTheirs },
+          ],
+          diff: { mine: buffer.buffer, theirs: toText(conflict.theirs) },
+        }
+      : readOnly
+        ? {
+            label: "Read-only",
+            icon: <Lock size={18} aria-hidden />,
+            title: "This file is read-only",
+            text: "You can read, search and copy it, but not change it.",
+          }
+        : null;
+
   return (
     <div
       className="editor-app"
@@ -105,7 +136,7 @@ export default function App() {
         </div>
       )}
       {!imageActive && phase === "ready" && buffer && !buffer.vanished && (
-        <EditorToolbar commands={commands} path={buffer.path} />
+        <EditorToolbar commands={commands} path={buffer.path} notice={notice} />
       )}
 
       <div className="ed-body">

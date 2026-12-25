@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import type { DocumentAccess } from '../../core/documentIdentity';
 import { matchCount, replaceVerb, staleReason } from '../../core/replaceStatus';
 import type { Question } from '../../editor/search/replacer';
+import { useModal } from '../useModal';
 import './replace.css';
 
 export interface ReplaceDialogProps {
@@ -23,19 +24,14 @@ export function ReplaceDialog({ question, access, file, structured, onConfirm, o
   const { preview, kept, stale } = question;
   const { excerpt, inputs, ranges } = preview;
   const dialog = useRef<HTMLDialogElement>(null);
+  const modal = useModal(dialog, onClose);
   const cancel = useRef<HTMLButtonElement>(null);
   const [titleId, detailsId] = [useId(), useId()];
   const verb = replaceVerb(inputs.replacement).now;
   const count = matchCount(ranges.length);
 
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    // The title stays in sight, however low the pane is.
-    cancel.current!.focus({ preventScroll: true });
-    // Before the element goes away: only a dialog that closes gives the focus back.
-    return () => element.close();
-  }, []);
+  // The title stays in sight, however low the pane is.
+  useLayoutEffect(() => cancel.current!.focus({ preventScroll: true }), []);
 
   const line = (changed: string, Mark: 'del' | 'ins') => (
     <dd className="ed-ask-line" dir="auto">
@@ -50,12 +46,10 @@ export function ReplaceDialog({ question, access, file, structured, onConfirm, o
   return (
     <dialog
       ref={dialog}
+      {...modal}
       className="ed-ask"
       aria-labelledby={titleId}
       aria-describedby={detailsId}
-      // Enter held down on the button that opened this must not press the ones in here.
-      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
-      onClose={() => !dialog.current?.open && onClose()}
     >
       <h2 id={titleId}>
         {verb} {count} in <bdi>{file}</bdi>?

@@ -55,6 +55,7 @@ export const useFindFeature: FeatureHook = (host) => {
         // Undoing a replacement also goes back to its match.
         history={[replace.undo ? { ...undo, run: replace.undo } : undo, redo]}
         replace={replace}
+        notice={host.notice}
         announce={host.announce}
         onClose={close}
       />
