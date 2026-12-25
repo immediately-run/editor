@@ -353,12 +353,129 @@ describe('what others do to the text', () => {
     e.load('one one one zero one', id(1, 2));
     expect(e.at()).toBe('searching');
     await settle();
-    expect(e.at()).toBe('- of 4');
+    expect(e.at()).toBe('2 of 4');
     expect(e.finder.getView()?.inputs.query).toBe('one');
     expect(e.selection()).toEqual([0, 0]);
     expect(scrolls).toEqual([]);
     e.finder.move('next');
+    expect(e.at()).toBe('3 of 4');
+  });
+
+  it('a step moves on, however often the file is reloaded', async () => {
+    const e = open('one one one');
+    await e.find('one');
+    const seen = [];
+    for (let generation = 2; generation < 6; generation += 1) {
+      e.load(`one one one${'.'.repeat(generation)}`, id(1, generation));
+      await settle();
+      e.finder.move('next');
+      seen.push(e.at());
+    }
+    expect(seen).toEqual(['2 of 3', '3 of 3', '1 of 3', '2 of 3']);
+  });
+
+  it('after a reload, a match that is gone is not the current one, and the next one is next', async () => {
+    const e = open('one one one');
+    await e.find('one');
+    e.finder.move('next');
+    e.load('one two one', id(1, 2));
+    await settle();
+    expect(e.at()).toBe('- of 2');
+    e.finder.move('next');
+    expect(e.at()).toBe('2 of 2');
+  });
+
+  it('closing and resizing before a reloaded file is searched do not use the old place', async () => {
+    // The new text has a match at that place, so nothing but the search may tell.
+    const e = open('one two one two');
+    await e.find('two');
+    e.finder.move('next');
+    e.load('two one two one two', id(1, 2));
+    scrolls.length = 0;
+    window.dispatchEvent(new Event('resize'));
+    expect(e.at()).toBe('searching');
+    e.finder.close();
+    expect(e.selection()).toEqual([0, 0]);
+    expect(scrolls).toEqual([]);
+  });
+
+  it('a match that is gone after a reload is not marked, nor selected by closing', async () => {
+    const e = open('one one one');
+    await e.find('one');
+    e.finder.move('next');
+    e.load('two two two', id(1, 2));
+    scrolls.length = 0;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise(requestAnimationFrame);
+    expect(e.currentMark()).toBeUndefined();
+    e.finder.close();
+    expect(e.selection()).toEqual([0, 0]);
+    expect(scrolls).toEqual([]);
+  });
+
+  it('a reload with less text does not break an edit that comes before the search', async () => {
+    const e = open(`${'x'.repeat(600)} one`);
+    await e.find('one');
+    e.load('two', id(1, 2));
+    e.view.dispatch({ changes: { from: 0, insert: '// ' } });
+    expect(e.view.state.doc.toString()).toBe('// two');
+  });
+
+  it('once a reloaded file is searched, the old place no longer counts', async () => {
+    const e = open('one one one');
+    await e.find('one');
+    e.load('one one one', id(1, 2));
+    await settle();
+    e.finder.move('next');
+    e.view.dispatch({ changes: { from: 4, to: 8 } });
+    await settle();
+    expect(e.at()).toBe('- of 2');
+  });
+
+  it('without its match, the search goes on from where that was, not from where it started', async () => {
+    const e = open('one xxx two two', [8, 8]);
+    await e.find('one');
+    e.view.dispatch({
+      changes: [
+        { from: 0, to: 3, insert: 'two' },
+        { from: 4, to: 7, insert: 'one' },
+        { from: 12, to: 15, insert: 'one' },
+      ],
+    });
+    await settle();
+    e.finder.move('next');
+    expect(e.at()).toBe('1 of 2');
+  });
+
+  it('nor after a reload', async () => {
+    const e = open('two one two two');
+    await e.find('one');
+    e.load('two xxx two two', id(1, 2));
+    e.finder.search({ query: 'two' });
+    await settle();
+    expect(e.at()).toBe('2 of 3');
+  });
+
+  it('another search before a reloaded file is searched starts at the old place, not after it', async () => {
+    const e = open('one one one one');
+    await e.find('one');
+    e.finder.move('next');
+    e.load('one one one one', id(1, 2));
+    e.finder.search({ matchCase: true });
+    e.finder.move('next');
+    await settle();
     expect(e.at()).toBe('2 of 4');
+  });
+
+  it('an edit or a second reload before the search moves the old place along', async () => {
+    const e = open('one one one');
+    await e.find('one');
+    e.finder.move('next');
+    e.load('one one one', id(1, 2));
+    e.view.dispatch({ changes: { from: 0, insert: '- ' } });
+    e.load('- one one one', id(1, 3));
+    await settle();
+    expect(e.at()).toBe('2 of 3');
   });
 
   it('after a reload, the search goes on from the match, not from where it started', async () => {
@@ -366,7 +483,6 @@ describe('what others do to the text', () => {
     await e.find('one');
     e.load('one two one', id(1, 2));
     await settle();
-    e.finder.move('next');
     expect(e.at()).toBe('2 of 2');
   });
 
@@ -390,7 +506,7 @@ describe('what others do to the text', () => {
     e.finder.move('next');
     e.finder.move('next');
     await settle();
-    expect(e.at()).toBe('2 of 3');
+    expect(e.at()).toBe('3 of 3');
   });
 
   it('a selection made while a reloaded file is searched is where the search goes on', async () => {
@@ -503,39 +619,130 @@ describe('the pieces around it', () => {
     expect(e.marks()).toEqual([]);
   });
 
-  it('a resize shows the current match again, unless the user scrolled away from it', async () => {
-    const e = open('one two');
-    const scroller = e.view.scrollDOM;
-    const resize = () => window.dispatchEvent(new Event('resize'));
-    const matchAt = (top: number) => {
-      vi.spyOn(e.view, 'coordsAtPos').mockReturnValue({ top, bottom: top + 18, left: 0, right: 0 });
-      scroller.dispatchEvent(new Event('scroll'));
-    };
-    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 50, 300, 100));
-    resize();
-    await e.find('two');
-    resize();
-    expect(scrolls).toEqual([4, 4]);
-    for (const off of [20, 160]) {
-      matchAt(off);
-      resize();
+  describe('when the pane gets another size', () => {
+    /** A pane of 50 to 150 px, with the match at `top`. */
+    async function find(top = 60) {
+      const e = open('one two');
+      const pane = { height: 100, top };
+      const layout = () => new Promise(requestAnimationFrame);
+      vi.spyOn(e.view.scrollDOM, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 50, 300, pane.height));
+      vi.spyOn(e.view, 'coordsAtPos').mockImplementation(() =>
+        Number.isNaN(pane.top) ? null : { top: pane.top, bottom: pane.top + 18, left: 0, right: 0 },
+      );
+      await e.find('two');
+      await layout();
+      scrolls.length = 0;
+      return {
+        ...e,
+        layout,
+        scroll: (to: number) => {
+          pane.top = to;
+          e.view.scrollDOM.dispatchEvent(new Event('scroll'));
+        },
+        resize: async (height = pane.height) => {
+          pane.height = height;
+          window.dispatchEvent(new Event('resize'));
+          await layout();
+        },
+        settled: () => new Promise((resolve) => setTimeout(resolve, 120)),
+      };
     }
-    expect(scrolls).toEqual([4, 4]);
-    matchAt(60);
-    resize();
-    expect(scrolls).toEqual([4, 4, 4]);
-    matchAt(20);
-    e.finder.move('next');
-    resize();
-    expect(scrolls).toEqual([4, 4, 4, 4, 4]);
-    e.view.dispatch({ selection: EditorSelection.cursor(0) });
-    resize();
-    expect(scrolls).toHaveLength(5);
-    e.finder.move('next');
-    e.view.destroy();
-    const dispatched = vi.spyOn(e.view, 'dispatch');
-    resize();
-    expect(dispatched).not.toHaveBeenCalled();
+
+    it('the current match is shown, and again when the text has settled', async () => {
+      const e = await find();
+      await e.resize();
+      expect(scrolls).toEqual([4]);
+      await e.settled();
+      expect(scrolls).toEqual([4, 4]);
+    });
+
+    it.each([20, 160, NaN])('it is not if the user has scrolled away from it (to %d)', async (off) => {
+      const e = await find();
+      e.scroll(off);
+      await e.resize();
+      expect(scrolls).toEqual([]);
+      e.scroll(60);
+      await e.resize();
+      expect(scrolls).toEqual([4]);
+    });
+
+    it('once it has settled, a scroll is the user’s again', async () => {
+      const e = await find();
+      await e.resize();
+      await e.settled();
+      scrolls.length = 0;
+      e.scroll(500);
+      await e.resize();
+      await e.settled();
+      expect(scrolls).toEqual([]);
+    });
+
+    it('a scroll by the new line breaks is not the user’s', async () => {
+      const e = await find();
+      await e.resize();
+      e.scroll(500);
+      await e.resize();
+      expect(scrolls).toEqual([4, 4]);
+      await e.settled();
+      expect(scrolls).toEqual([4, 4, 4]);
+    });
+
+    it('a match that came back on screen with a larger pane stays there in a smaller one', async () => {
+      const e = await find();
+      e.scroll(200);
+      await e.resize(300);
+      expect(scrolls).toEqual([]);
+      await e.resize(100);
+      expect(scrolls).toEqual([4]);
+    });
+
+    it('an edit elsewhere is no reason to go back to it', async () => {
+      const e = await find();
+      e.scroll(500);
+      e.view.dispatch({ changes: { from: 0, to: 3, insert: 'six' } });
+      await settle();
+      expect(e.at()).toBe('1 of 1');
+      await e.layout();
+      await e.resize();
+      expect(scrolls).toEqual([]);
+    });
+
+    it.each([
+      [60, [4]],
+      [500, []],
+    ])('after a reload it is shown if it was on screen (at %i)', async (top, expected) => {
+      const e = await find();
+      e.scroll(top);
+      e.load('one two', id(1, 2));
+      await settle();
+      await e.layout();
+      await e.resize();
+      expect(scrolls).toEqual(expected);
+    });
+
+    it('a step is, also right after a resize', async () => {
+      const e = await find();
+      e.scroll(20);
+      window.dispatchEvent(new Event('resize'));
+      e.finder.move('next');
+      await e.layout();
+      await e.resize();
+      expect(scrolls).toEqual([4, 4]);
+    });
+
+    it('there is nothing to show without a current match, or without a view', async () => {
+      const e = await find();
+      e.view.dispatch({ selection: EditorSelection.cursor(0) });
+      await e.resize();
+      expect(scrolls).toEqual([]);
+      e.finder.move('next');
+      await e.resize();
+      e.view.destroy();
+      const dispatched = vi.spyOn(e.view, 'dispatch');
+      window.dispatchEvent(new Event('resize'));
+      await e.settled();
+      expect(dispatched).not.toHaveBeenCalled();
+    });
   });
 
   it.each([
