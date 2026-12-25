@@ -535,7 +535,7 @@ describe('closing Find', () => {
     expect(caret(e)).toEqual([6, 6]);
   });
 
-  it('after a reload, which loses the selection, stays where the last match was', async () => {
+  it('puts it back after a reload as well', async () => {
     resetHost({ '/a.md': 'one a one' });
     const e = await from(2, 2);
     changeOutside('/a.md', 'two a one');
@@ -543,8 +543,8 @@ describe('closing Find', () => {
     press('Next match');
     await enter();
     expect(e.text()).toBe('two bbb one');
-    await done();
-    expect(caret(e)).toEqual([7, 7]);
+    expect(await scrolls(e, done)).toEqual(['back']);
+    expect(caret(e)).toEqual([2, 2]);
   });
 
   it('with a match left, selects that', async () => {
