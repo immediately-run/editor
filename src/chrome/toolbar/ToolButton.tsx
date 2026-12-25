@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 
 export interface ToolButtonProps {
-  icon: ReactNode;
+  icon?: ReactNode;
   /** The name. Seen where the row has room, and always read. */
   label: string;
   shortcut?: string;

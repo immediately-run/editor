@@ -25,6 +25,7 @@ it('shortcut writes a key as the keyboard shows it', () => {
   expect(shortcut('Z', false)).toBe('Ctrl+Z');
   expect(shortcut('Z', true)).toBe('⌘Z');
   expect(shortcut('Shift+Z', true)).toBe('⇧⌘Z');
+  expect(shortcut('Alt+F', true)).toBe('⌥⌘F');
 });
 
 it('menuTop goes below its button, higher when that does not fit, and never off the top', () => {

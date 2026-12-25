@@ -17,6 +17,7 @@ import {
   moveOn,
   resumeSearch,
   searchAgain,
+  showMatch,
   startSearch,
   type Direction,
   type SearchPlace,
@@ -65,6 +66,8 @@ export class Finder {
   private view: FindView | null = null;
   private waiting: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<() => void>();
+  /** What the key for replacing does, while there is something to do it. */
+  openReplace: (() => boolean) | null = null;
 
   constructor(commands: DocumentCommands) {
     this.commands = commands;
@@ -73,7 +76,7 @@ export class Finder {
   /** Follow the document until the returned function is called. */
   connect = (): (() => void) => {
     const { commands } = this;
-    const keys = { open: this.open, close: this.close };
+    const keys = { open: this.open, close: this.close, replace: () => this.openReplace?.() ?? false };
     commands.searchKeys = keys;
     const stop = commands.subscribe(this.follow);
     return () => {
@@ -147,6 +150,12 @@ export class Finder {
     const now = this.commands.getSnapshot();
     if (now) this.commands.dispatch(now.token, (state, room) => moveOn(state, direction, room));
     this.follow();
+  };
+
+  /** Go to the match at `index` of the result, or to none of them. See `showMatch`. */
+  show = (index: number | null, from?: number): void => {
+    const now = this.commands.getSnapshot();
+    if (now) this.commands.dispatch(now.token, (state, room) => showMatch(state, index, room, from));
   };
 
   /** Something may have changed: the document, the inputs or the result. */

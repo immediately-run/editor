@@ -2,13 +2,10 @@
 
 import type { DocumentAccess } from './documentIdentity';
 
-/** Why a history control does nothing now, for its tooltip and for a screen reader, or
- *  `null` if it works. */
-export function historyRefusal(
-  verb: 'undo' | 'redo',
-  document: { access: DocumentAccess; undoDepth: number; redoDepth: number },
-): string | null {
-  switch (document.access) {
+/** Why the text cannot be changed now, for a control's tooltip and for a screen reader, or
+ *  `null` if it can. */
+export function accessRefusal(verb: 'undo' | 'redo' | 'replace', access: DocumentAccess): string | null {
+  switch (access) {
     case 'read-only':
       return `Can’t ${verb}: this file is read-only`;
     case 'conflict':
@@ -16,15 +13,24 @@ export function historyRefusal(
     case 'unavailable':
       return `Can’t ${verb} while the file is loading`;
     case 'edit':
-      return document[`${verb}Depth`] > 0 ? null : `Nothing to ${verb}`;
+      return null;
   }
+}
+
+/** Why a history control does nothing now, or `null` if it works. */
+export function historyRefusal(
+  verb: 'undo' | 'redo',
+  document: { access: DocumentAccess; undoDepth: number; redoDepth: number },
+): string | null {
+  return accessRefusal(verb, document.access) ?? (document[`${verb}Depth`] > 0 ? null : `Nothing to ${verb}`);
 }
 
 /** A key as people see it on their keyboard: `shortcut('Shift+Z', true)` is `⇧⌘Z`. The
  *  platform's command key is implied. */
 export function shortcut(key: string, apple: boolean): string {
   if (!apple) return `Ctrl+${key}`;
-  return key.startsWith('Shift+') ? `⇧⌘${key.slice('Shift+'.length)}` : `⌘${key}`;
+  if (key.startsWith('Shift+')) return `⇧⌘${key.slice('Shift+'.length)}`;
+  return key.startsWith('Alt+') ? `⌥⌘${key.slice('Alt+'.length)}` : `⌘${key}`;
 }
 
 /** The top of a menu in a pane of `pane` pixels: under the control that opened it, or

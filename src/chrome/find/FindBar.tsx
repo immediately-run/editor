@@ -1,7 +1,7 @@
 // The Find bar (EDITOR_TEXT_EDITING_SPEC §§3–4). The focus stays in the field while the text
 // scrolls behind it. Everything it does goes through the `Finder`.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Ellipsis, KeyboardOff, X } from 'lucide-react';
 import type { DocumentIdentity } from '../../core/documentIdentity';
 import { findLabel, findSpoken, moveRefusal } from '../../core/findStatus';
@@ -12,6 +12,7 @@ import { APPLE } from '../toolbar/platform';
 import { ToolButton } from '../toolbar/ToolButton';
 import { ToolMenu } from '../toolbar/ToolMenu';
 import { useCompactRow } from '../toolbar/useCompactRow';
+import { ReplaceRow } from './ReplaceRow';
 import type { ReplaceExtension } from './useReplace';
 import { useSettled } from './useSettled';
 import './find.css';
@@ -22,7 +23,7 @@ export interface FindBarProps {
   document: DocumentIdentity;
   /** Undo and Redo, whose place the bar has taken. */
   history: MenuEntry[];
-  replace: ReplaceExtension | null;
+  replace: ReplaceExtension;
   announce: (message: string) => void;
   /** `byTouch`: with a finger or pen, so perhaps without a keyboard. */
   onClose: (byTouch: boolean) => void;
@@ -32,11 +33,14 @@ export interface FindBarProps {
 const SPEAK_MS = 400;
 const NO_WORDS = 'Segmenter' in Intl ? null : 'This browser can’t tell where words end';
 
-/** Keyboards for another script have another letter on that key. CodeMirror takes it as well. */
-const isF = ({ key, keyCode }: KeyboardEvent) => key.toLowerCase() === 'f' || (keyCode === 70 && key > '\x7f');
+/** Keyboards for another script have another letter on that key, and so has a Mac's while
+ *  Option is held. CodeMirror takes it as well. */
+const isKey = (letter: 'f' | 'h', { key, keyCode }: KeyboardEvent) =>
+  key.toLowerCase() === letter || (keyCode === letter.toUpperCase().charCodeAt(0) && key > '\x7f');
 
 export function FindBar({ finder, find, document, history, replace, announce, onClose }: FindBarProps) {
   const { inputs, opened, moves } = find;
+  const { finished, side } = replace;
   const [typed, setTyped] = useState(inputs.query);
   // The document the menu was opened for.
   const [optionsFor, setOptionsFor] = useState<DocumentIdentity | null>(null);
@@ -69,19 +73,24 @@ export function FindBar({ finder, find, document, history, replace, announce, on
       const news = [spoken, inputs, moves];
       if (news.every((part, i) => part === said.current[i])) return;
       said.current = news;
+      // How many it replaced is the news, not how many that leaves.
+      if (finished) return;
       announce(spoken);
     }, SPEAK_MS);
     return () => clearTimeout(timer);
-  }, [spoken, inputs, moves, announce]);
+  }, [spoken, inputs, moves, finished, announce]);
+
+  /** A phone's keyboard keeps the word being typed open, and only leaving the field ends it. */
+  const endWord = () => {
+    if (!composing.current) return;
+    const input = field.current!;
+    input.blur();
+    input.focus();
+    finder.search({ query: input.value });
+  };
 
   const move = (direction: Direction) => {
-    const input = field.current!;
-    // A phone's keyboard keeps the word being typed open, and only leaving the field ends it.
-    if (composing.current) {
-      input.blur();
-      input.focus();
-      finder.search({ query: input.value });
-    }
+    endWord();
     if (refusal) announce(refusal);
     else finder.move(direction);
   };
@@ -90,12 +99,22 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     byTouch.current = false;
     // The keys of an input method are its own. Safari sends its last Enter as key code 229.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    const findKey = isF(e) && (APPLE ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey;
+    const command = (APPLE ? e.metaKey : e.ctrlKey) && !e.shiftKey;
+    const replaceKey = command && (APPLE ? isKey('f', e) && e.altKey : isKey('h', e) && !e.altKey);
+    const findKey = command && !e.altKey && isKey('f', e);
     if (e.key === 'Escape') onClose(false);
+    else if (replaceKey) replace.open();
+    else if (findKey && replace.side) replace.edit('find');
     else if (findKey) finder.open();
     else if (e.key === 'Enter' && e.target === field.current) move(e.shiftKey ? 'previous' : 'next');
     else return;
     e.preventDefault();
+  };
+
+  /** A pane that changes its size hides some buttons, and the browser then takes the focus off
+   *  them. Without it, Escape would not close Find any more. */
+  const onBlur = ({ target, relatedTarget }: FocusEvent) => {
+    if (side && !relatedTarget && target.getClientRects().length === 0) replace.edit(side);
   };
 
   const arrow = (direction: Direction) => {
@@ -118,7 +137,9 @@ export function FindBar({ finder, find, document, history, replace, announce, on
         className="ed-find"
         role="search"
         aria-label="Find in file"
+        data-side={replace.side}
         onKeyDown={onKeyDown}
+        onBlur={onBlur}
         onPointerDown={(e) => {
           byTouch.current = e.pointerType !== 'mouse';
         }}
@@ -141,6 +162,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
               setTyped(e.target.value);
               if (!composing.current) finder.search({ query: e.target.value });
             }}
+            onFocus={() => replace.use('find')}
             onCompositionStart={() => {
               composing.current = true;
             }}
@@ -150,8 +172,16 @@ export function FindBar({ finder, find, document, history, replace, announce, on
             }}
           />
           <span className="ed-find-count">{label}</span>
+          {replace.side && (
+            <div className="ed-find-switch">
+              <ToolButton
+                label={replace.side === 'find' ? 'With' : 'Find'}
+                onPress={() => replace.edit(replace.side === 'find' ? 'with' : 'find')}
+              />
+            </div>
+          )}
           <div data-compact="true">
-            {arrow('previous')}
+            <div className="ed-find-previous">{arrow('previous')}</div>
             {arrow('next')}
           </div>
           <div data-compact="true" className="ed-find-keyboard">
@@ -178,14 +208,25 @@ export function FindBar({ finder, find, document, history, replace, announce, on
             <ToolButton icon={<X size={18} aria-hidden />} label="Done" onPress={() => onClose(byTouch.current)} />
           </div>
         </div>
-        {replace?.row}
+        {replace.row && <ReplaceRow {...replace.row} endWord={endWord} />}
       </div>
       {optionsFor && (
         <ToolMenu
           label="Options"
           anchor={options}
           entries={[
-            ...(replace?.entries ?? []),
+            ...replace.entries,
+            ...(replace.side
+              ? [
+                  {
+                    label: 'Previous match',
+                    shortcut: 'Shift+Enter',
+                    refusal,
+                    standIn: 'small' as const,
+                    run: () => move('previous'),
+                  },
+                ]
+              : []),
             {
               label: 'Match case',
               checked: inputs.matchCase,

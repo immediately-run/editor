@@ -1,94 +1,21 @@
 // IR-230 — Find in the whole app: its bar, its keys, and what happens around it. What only a
 // browser does (Undo within the field, layout, scrolling, real input methods) was checked
 // in Chromium; see the pull request.
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({
-  activeFile: '/a.md' as string | null,
-  mode: 'rw' as 'ro' | 'rw',
-  mounts: [] as unknown[],
-  files: new Map<string, string>(),
-  /** Every call that leaves the app. */
-  calls: [] as string[],
-  fsListeners: new Set<(c: { paths: string[]; epoch: number }) => void>(),
-  messages: new Map<string, (m: unknown) => void>(),
-}));
-vi.mock('@immediately-run/sdk/sandboxUtils', () => ({
-  addListener: (type: string, handler: (m: unknown) => void) => {
-    host.messages.set(type, handler);
-    return () => {};
-  },
-}));
-vi.mock('@immediately-run/sdk/ready', () => ({ reportReady: () => {} }));
-vi.mock('@immediately-run/sdk', () => ({
-  useEditorContext: () => ({ activeFile: host.activeFile, openFiles: [], dirtyPaths: [] }),
-  useHostTheme: () => 'dark',
-  useFormFactor: () => ({ class: 'desktop', orientation: 'landscape', width: 1280, height: 800 }),
-  useDiagnostics: () => ({ buildErrors: [], consoleEntries: [], provenance: null }),
-  useMounts: () => host.mounts,
-  getMounts: () => host.mounts,
-  getAppMountPath: () => '/app',
-  onFsChange: (l: (c: { paths: string[]; epoch: number }) => void) => {
-    host.fsListeners.add(l);
-    return () => host.fsListeners.delete(l);
-  },
-}));
-vi.mock('../../fs/mountFs', () => ({
-  fsAvailable: () => true,
-  readFileText: async (p: string) => {
-    host.calls.push(`read ${p}`);
-    return host.files.get(p)!;
-  },
-  readFileBytes: async () => new Uint8Array([1]),
-  writeFileText: async (p: string, text: string) => {
-    host.calls.push(`write ${p}`);
-    host.files.set(p, text);
-  },
-  exists: async (p: string) => host.files.has(p),
-}));
+vi.mock('@immediately-run/sdk/sandboxUtils', async () => (await import('../../test/fakeHost')).sandboxUtils);
+vi.mock('@immediately-run/sdk/ready', async () => (await import('../../test/fakeHost')).ready);
+vi.mock('@immediately-run/sdk', async () => (await import('../../test/fakeHost')).sdk);
+vi.mock('../../fs/mountFs', async () => (await import('../../test/fakeHost')).mountFs);
 
-import App from '../../App';
-
-const wait = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-
-async function open() {
-  const r = render(<App />);
-  await wait();
-  const view = EditorView.findFromDOM(r.container)!;
-  return { ...r, view, rerender: () => r.rerender(<App />) };
-}
-type Editor = Awaited<ReturnType<typeof open>>;
-
-const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Find' });
-const bar = () => screen.queryByRole('search', { name: 'Find in file' });
-const button = (name: string) => screen.getByRole('button', { name });
-const press = (name: string) => fireEvent.click(button(name));
-const count = () => document.querySelector('.ed-find-count')?.textContent;
-const said = () => screen.getByRole('status').textContent?.trim();
-const type = async (value: string) => {
-  fireEvent.change(field(), { target: { value } });
-  await wait();
-};
-const key = (target: Element, name: string, more: object = {}) =>
-  fireEvent.keyDown(target, { key: name, keyCode: { Enter: 13, Escape: 27, Tab: 9, f: 70 }[name], ...more });
-/** Whether the browser still gets the key. */
-const ctrlF = (target: Element) => key(target, 'f', { ctrlKey: true });
-const selected = ({ view }: Editor) => {
-  const { from, to } = view.state.selection.main;
-  return view.state.sliceDoc(from, to);
-};
+import { host, mountAs, resetHost } from '../../test/fakeHost';
+import { bar, button, changeOutside, count, ctrlF, field, key, open, press, said, selected, type, wait, type Editor } from '../../test/findApp';
 
 beforeEach(() => {
   vi.useFakeTimers();
-  host.activeFile = '/a.md';
-  host.mounts = [{ id: 'one', type: 'worktree', path: '/wt', mode: 'rw' }];
-  host.files = new Map([
-    ['/wt/a.md', 'one two one two one'],
-    ['/wt/b.md', 'one'],
-  ]);
-  host.calls = [];
+  resetHost({ '/a.md': 'one two one two one', '/b.md': 'one' });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -326,8 +253,7 @@ describe('Options', () => {
     press('Find');
     await type('one');
     press('Options');
-    host.files.set('/wt/a.md', 'zero one');
-    act(() => host.fsListeners.forEach((l) => l({ paths: ['/a.md'], epoch: 1 })));
+    changeOutside('/a.md', 'zero one');
     await wait(1000);
     act(() => e.view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' }));
     fireEvent.click(option(/Undo/));
@@ -387,8 +313,7 @@ describe('around the search', () => {
     const e = await open();
     press('Find');
     await type('one');
-    host.files.set('/wt/a.md', 'zero one one');
-    act(() => host.fsListeners.forEach((l) => l({ paths: ['/a.md'], epoch: 1 })));
+    changeOutside('/a.md', 'zero one one');
     await wait(1000);
     expect(e.view.state.doc.toString()).toBe('zero one one');
     expect(count()).toBe('2 matches');
@@ -412,7 +337,7 @@ describe('around the search', () => {
   });
 
   it('works in a read-only file', async () => {
-    host.mounts = [{ id: 'one', type: 'worktree', path: '/wt', mode: 'ro' }];
+    mountAs('ro');
     const e = await open();
     ctrlF(e.view.contentDOM);
     await type('one');

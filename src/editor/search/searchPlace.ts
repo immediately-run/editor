@@ -2,11 +2,13 @@
 // one, and where the next step starts. It lives in the editor state, so an edit moves it
 // along with the text, and it draws the matches that are on screen.
 //
-// The search never moves the user's selection while it is open. Hence any move of the
-// selection is somebody else's, the user's or a jump to a build error, and the search
-// follows it: it goes on from there, and drops what it was about to scroll to.
+// Searching never moves the user's selection. Only replacing one match does, and closing the
+// search puts it back. Hence any other move of the selection is somebody else's, the user's or a
+// jump to a build error, and the search follows it: it goes on from there, and drops what it was
+// about to scroll to.
 
 import {
+  SelectionRange,
   StateEffect,
   StateField,
   type EditorState,
@@ -35,6 +37,9 @@ export interface SearchPlace {
   wrapped: Direction | null;
   /** Scrolls back to where the user was, until they go elsewhere themselves. */
   back: StateEffect<unknown> | null;
+  /** Where their selection is: `'here'` in the text, until replacing a match moves that one, and
+   *  `null` when it was lost with the text that was reloaded. */
+  selection: 'here' | SelectionRange | null;
 }
 
 const setPlace = StateEffect.define<SearchPlace | null>();
@@ -49,9 +54,21 @@ const placeField = StateField.define<SearchPlace | null>({
 
 function follow(place: SearchPlace, tr: Transaction): SearchPlace {
   // Typing is a move as well: the user is where the cursor is.
-  const typed = (tr.isUserEvent('input') || tr.isUserEvent('delete')) && !tr.isUserEvent('input.replace');
+  const replaced = tr.isUserEvent('input.replace');
+  const typed = (tr.isUserEvent('input') || tr.isUserEvent('delete')) && !replaced;
   if (tr.docChanged && !typed) {
     const to = (position: number, side: 1 | -1) => tr.changes.mapPos(position, side);
+    const mapped = (selection: SearchPlace['selection']) => ({
+      back: place.back?.map(tr.changes) ?? null,
+      selection: selection instanceof SelectionRange ? selection.map(tr.changes) : selection,
+    });
+    // Replacing one match puts the selection past what it inserted, and the search goes on
+    // from there. The match itself is gone, whatever the new text looks like.
+    if (replaced && tr.selection) {
+      const at = tr.newSelection.main.head;
+      const before = place.selection === 'here' ? tr.startState.selection.main : place.selection;
+      return { ...place, ...mapped(before), matches: null, current: null, at, wrapped: null };
+    }
     const move = (range: MatchRange | null) => {
       const moved = range && { from: to(range.from, 1), to: to(range.to, -1) };
       return moved && moved.from < moved.to ? moved : null;
@@ -63,7 +80,7 @@ function follow(place: SearchPlace, tr: Transaction): SearchPlace {
       was: move(place.was),
       at: to(place.current?.from ?? place.at, 1),
       wrapped: null,
-      back: place.back?.map(tr.changes) ?? null,
+      ...mapped(place.selection),
     };
   }
   if (!tr.selection && !typed) return place;
@@ -75,6 +92,7 @@ function follow(place: SearchPlace, tr: Transaction): SearchPlace {
     then: null,
     wrapped: null,
     back: null,
+    selection: 'here',
   };
 }
 
@@ -88,11 +106,12 @@ const NOWHERE: SearchPlace = {
   then: null,
   wrapped: null,
   back: null,
+  selection: null,
 };
 
 /** Search from the selection. `back` is the scroll position to return to. */
 export const startSearch = (state: EditorState, back: StateEffect<unknown> | null): TransactionSpec => ({
-  effects: setPlace.of({ ...NOWHERE, at: state.selection.main.from, back, then: 'show' }),
+  effects: setPlace.of({ ...NOWHERE, at: state.selection.main.from, back, selection: 'here', then: 'show' }),
 });
 
 /** Go on in a document that was reloaded. Its state is new, so `last` is where the search was
@@ -138,6 +157,20 @@ export function moveOn(state: EditorState, direction: Direction, room: number): 
   return { effects: setPlace.of({ ...place, then: direction }) };
 }
 
+/** Make the match at `index` the current one, or none of them. The next step starts there, or
+ *  without a match at `from`, which is where the search came from. */
+export function showMatch(
+  state: EditorState,
+  index: number | null,
+  room: number,
+  from?: number,
+): TransactionSpec | null {
+  const place = searchPlace(state);
+  if (!place?.matches) return null;
+  const at = index === null ? (from ?? place.at) : place.matches.at(index).from;
+  return goTo({ ...place, at }, index, room, from !== undefined && at < from ? 'next' : null);
+}
+
 /** Leave the search with the current match selected, or else where the user was. */
 export function endSearch(state: EditorState, room: number): TransactionSpec {
   const place = searchPlace(state);
@@ -146,7 +179,12 @@ export function endSearch(state: EditorState, room: number): TransactionSpec {
     const { from, to } = place.current;
     return { effects: [done, ...intoView(place.current, room)], selection: { anchor: from, head: to } };
   }
-  return { effects: place?.back ? [done, place.back] : done };
+  const { back = null, selection = null } = place ?? {};
+  if (!(selection instanceof SelectionRange)) return { effects: back ? [done, back] : done };
+  // Without `back`, the text may be far from there by now.
+  const { head } = selection;
+  const effects = back ? [done, back] : [done, ...intoView({ from: head, to: head }, room)];
+  return { effects, selection };
 }
 
 /** Leave the search without moving anything. */
