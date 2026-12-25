@@ -50,6 +50,9 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **Controls act through `DocumentCommands`** (`src/editor/documentCommands.ts`), which
   gives a token for the document as it is now and refuses a command whose token is out of
   date. Don't hand a control the `EditorView`.
+- **One row of controls** (`src/chrome/toolbar/`): Undo, Redo and More. Find and Duplicate
+  file have a slot each, `useFindFeature` and `useDuplicateFeature`. A slot that returns
+  null shows nothing; `feature.ts` says what one can add.
 - **Replacing goes through a preview** (`src/editor/search/replacement.ts`). It uses the
   ranges of one scan (`matches.ts`), applies them as one undo step or not at all, and returns
   a receipt that can undo that step until the document changes again.

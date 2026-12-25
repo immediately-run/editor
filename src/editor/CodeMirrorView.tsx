@@ -216,6 +216,8 @@ function accessExtension(access: DocumentAccess): Extension {
   return [
     EditorState.readOnly.of(access !== "edit"),
     EditorView.editable.of(access !== "read-only"),
+    // Without a text field there is nothing to focus, and Copy needs the focus.
+    access === "read-only" ? EditorView.contentAttributes.of({ tabindex: "0" }) : [],
   ];
 }
 

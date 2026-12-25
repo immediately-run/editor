@@ -1,0 +1,179 @@
+/* The row above the text and its More menu. */
+.ed-toolbar {
+  --tool: 32px;
+  flex: none;
+  min-height: calc(var(--tool) + 1px);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-2);
+}
+/* A finger needs more than a pointer. A tablet can have both. */
+.editor-app:not([data-form-factor='desktop']) .ed-toolbar {
+  --tool: 48px;
+}
+@media (any-pointer: coarse) {
+  .editor-app .ed-toolbar {
+    --tool: 48px;
+  }
+}
+.ed-tools {
+  display: flex;
+  justify-content: space-between;
+}
+/* Even the icons may not fit when the text is enlarged. */
+.ed-tools[data-compact='true'] {
+  flex-wrap: wrap;
+}
+.ed-tools > div {
+  display: flex;
+  flex: none;
+}
+.ed-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tool);
+  min-height: var(--tool);
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  /* It would stay under the sheet. */
+  -webkit-tap-highlight-color: transparent;
+}
+[data-compact='true'] .ed-tool {
+  padding: 0;
+}
+/* Out of sight, but still the button's name. */
+[data-compact='true'] .ed-tool-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* "Back" points the other way in right-to-left text. */
+.ed-tool-turn:dir(rtl) {
+  transform: scaleX(-1);
+}
+.ed-tool[aria-disabled='true'] {
+  color: var(--text-3);
+  opacity: 0.6;
+  cursor: default;
+}
+.ed-tool:focus-visible,
+.ed-more button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .ed-tool:not([aria-disabled='true']):hover,
+  .ed-more li button:hover {
+    background: var(--border);
+  }
+}
+
+/* ---- More ---- */
+.ed-more {
+  inset: auto;
+  inset-inline-end: 4px;
+  width: max-content;
+  min-width: min(220px, calc(100% - 8px));
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 14px;
+}
+.ed-more::backdrop {
+  background: transparent;
+}
+.ed-more-body {
+  padding: 4px 0;
+}
+.ed-more ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ed-more section {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.ed-more h2 {
+  margin: 0;
+  padding: 8px 14px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ed-more h2 bdi {
+  font-family: var(--mono);
+  font-weight: 400;
+}
+.ed-more button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: var(--tool);
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ed-more kbd {
+  flex: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+}
+.ed-more .ed-more-close {
+  display: none;
+  justify-content: center;
+  border-top: 1px solid var(--border);
+}
+@media (any-pointer: coarse) {
+  .ed-more .ed-more-close {
+    display: flex;
+  }
+}
+
+/* A sheet, on a phone. */
+.editor-app[data-form-factor='mobile'] .ed-more {
+  /* Over the place that the menu would have. */
+  top: auto !important;
+  bottom: 0;
+  inset-inline: 0;
+  width: 100%;
+  max-width: none;
+  border-width: 1px 0 0;
+  border-radius: 12px 12px 0 0;
+  font-size: 16px;
+}
+.editor-app[data-form-factor='mobile'] .ed-more::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.editor-app[data-form-factor='mobile'] .ed-more-body {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.editor-app[data-form-factor='mobile'] .ed-more kbd {
+  display: none;
+}
+.editor-app[data-form-factor='mobile'] .ed-more .ed-more-close {
+  display: flex;
+}

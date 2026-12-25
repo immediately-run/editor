@@ -365,3 +365,67 @@ it('a theme change keeps the undo history', async () => {
   await e.show(() => (host.theme = 'light'));
   expect(undoDepth(e.view.state)).toBe(1);
 });
+
+describe('the toolbar', () => {
+  const tools = () => screen.queryByRole('group', { name: 'Editing' });
+  const undoButton = () => screen.getByRole('button', { name: 'Undo' });
+
+  it('undoes the user’s edit, which is then saved', async () => {
+    const e = await openApp();
+    type(e, '!');
+    await debounce();
+    fireEvent.click(undoButton());
+    expect(e.text()).toBe('file A');
+    await debounce();
+    expect(host.files.get('/wt/a.md')).toBe('file A');
+  });
+
+  it('is empty while the next file loads, and then belongs to that file', async () => {
+    const e = await openApp();
+    type(e, '!');
+    host.held.set('/wt/b.md', () => {});
+    await e.show(activate('/b.md'));
+    expect(tools()).toBeNull();
+    host.held.get('/wt/b.md')!();
+    await settle();
+    expect(e.text()).toBe('file B');
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('leaves the pane to an image, and to the notice about a removed file', async () => {
+    const e = await openApp();
+    await e.show(activate('/logo.png'));
+    expect(e.container.querySelector('.ed-toolbar')).toBeNull();
+    await e.show(activate('/a.md'));
+    expect(tools()).toBeInTheDocument();
+    host.files.delete('/wt/a.md');
+    act(() => host.fsListeners.forEach((l) => l({ paths: ['/a.md'], epoch: 1 })));
+    await settle();
+    expect(screen.getByText(/this file was removed/i)).toBeInTheDocument();
+    expect(e.container.querySelector('.ed-toolbar')).toBeNull();
+  });
+
+  it('comes after a conflict, which locks it', async () => {
+    const e = await openApp();
+    type(e, '!');
+    await externalWrite('/a.md', 'theirs');
+    const order = screen.getByRole('alertdialog').compareDocumentPosition(tools()!);
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(undoButton());
+    expect(e.text()).toBe('file A!');
+    fireEvent.click(screen.getByRole('button', { name: /keep mine/i }));
+    await settle();
+    fireEvent.click(undoButton());
+    expect(e.text()).toBe('file A');
+  });
+
+  it('comes after the read-only note, and still selects all', async () => {
+    const e = await openApp();
+    await e.show(() => (host.mounts = [own, tree('one', '/wt', 'ro')]));
+    const order = screen.getByRole('note').compareDocumentPosition(tools()!);
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('button', { name: /Select all/ }));
+    expect(e.view.state.selection.main.to).toBe('file A'.length);
+  });
+});

@@ -8,6 +8,13 @@ afterEach(() => {
   cleanup();
 });
 
+// jsdom lays nothing out, so nothing ever changes size.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 // jsdom has no URL.createObjectURL; the R3-804 image overlay builds one per
 // shown image. A counter-backed stub keeps the URLs distinct so tests can
 // assert a re-read swapped the src.
