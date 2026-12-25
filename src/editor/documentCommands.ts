@@ -17,7 +17,7 @@ import {
   type DocumentToken,
 } from '../core/documentIdentity';
 import type { SearchKeys } from './search/keys';
-import { searchPlace, type SearchPlace } from './search/searchPlace';
+import { dropSearch, roomAroundLine, searchPlace, type SearchPlace } from './search/searchPlace';
 
 export interface DocumentSnapshot {
   /** The same object until the text or the access changes. */
@@ -57,14 +57,14 @@ export class DocumentCommands {
   /** Apply `spec` if the document is exactly as it was when `token` was read: offsets
    *  in `spec` mean nothing in any other text. Moving the selection also works where
    *  editing does not. A function can look at the state first, and return `null` to
-   *  leave it alone. Returns whether something was applied. */
+   *  leave it alone. It also gets `roomAroundLine`. Returns whether something was applied. */
   dispatch = (
     token: DocumentToken,
-    spec: TransactionSpec | ((state: EditorState) => TransactionSpec | null),
+    spec: TransactionSpec | ((state: EditorState, room: number) => TransactionSpec | null),
   ): boolean => {
     const view = this.view;
     if (!view || !this.snapshot || !sameToken(token, this.snapshot.token)) return false;
-    const wanted = typeof spec === 'function' ? spec(view.state) : spec;
+    const wanted = typeof spec === 'function' ? spec(view.state, roomAroundLine(view)) : spec;
     if (!wanted || (wanted.changes !== undefined && !this.canEdit(view))) return false;
     view.dispatch(wanted);
     return true;
@@ -144,6 +144,10 @@ export class DocumentCommands {
     if (access === this.access) return;
     this.access = access;
     this.refresh(true);
+    // Whoever kept a search there has just been told that the document is gone, and cannot
+    // reach it any more. The view may well show the same state again.
+    const gone = access === 'unavailable' && this.view && dropSearch(this.view.state);
+    if (gone) this.view?.dispatch(gone);
   }
 
   /** A transaction changed the text, the selection or the search of `view`. */

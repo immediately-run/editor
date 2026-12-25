@@ -20,12 +20,6 @@ export const useFindFeature: FeatureHook = (host) => {
   const find = useSyncExternalStore(finder.subscribe, finder.getView);
   const replace = useReplace({ ...host, finder, find });
 
-  // A phone's keyboard opens and closes, and the phone turns.
-  useEffect(() => {
-    window.addEventListener('resize', finder.show);
-    return () => window.removeEventListener('resize', finder.show);
-  }, [finder]);
-
   // The button is not there yet when the bar closes.
   const focusButton = useRef(false);
   const button = useCallback((element: HTMLButtonElement | null) => {

@@ -92,6 +92,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('opening Find', () => {
@@ -128,6 +129,17 @@ describe('opening Find', () => {
     expect(ctrlF(button('Done'))).toBe(false);
     expect(field()).toHaveFocus();
     expect(field()).toHaveValue('one');
+  });
+
+  it('takes the same key with a keyboard for another script, as the text does', async () => {
+    const e = await open();
+    const cyrillic = (target: Element) => fireEvent.keyDown(target, { key: 'а', keyCode: 70, ctrlKey: true });
+    expect(cyrillic(e.view.contentDOM)).toBe(false);
+    button('Done').focus();
+    expect(cyrillic(button('Done'))).toBe(false);
+    expect(field()).toHaveFocus();
+    // Where F is another key of a Latin keyboard, the letter counts.
+    expect(fireEvent.keyDown(field(), { key: 'u', keyCode: 70, ctrlKey: true })).toBe(true);
   });
 });
 
@@ -173,6 +185,23 @@ describe('the keys', () => {
     key(field(), 'Enter', { isComposing: true });
     key(field(), 'Escape', { keyCode: 229 });
     expect(bar()).not.toBeNull();
+    fireEvent.compositionEnd(field());
+    await wait();
+    expect(count()).toBe('1 of 3');
+  });
+
+  it('no result is shown or read out beside a word it is not about', async () => {
+    await open();
+    press('Find');
+    await type('zzz');
+    expect(count()).toBe('No matches');
+    fireEvent.compositionStart(field());
+    await type('one');
+    expect(count()).toBe('');
+    // The word may well be there, so the buttons work.
+    expect(button('Next match')).not.toHaveAttribute('aria-disabled', 'true');
+    await wait(1000);
+    expect(said()).toBe('');
     fireEvent.compositionEnd(field());
     await wait();
     expect(count()).toBe('1 of 3');
@@ -226,6 +255,15 @@ describe('closing Find', () => {
     expect(selected(e)).toBe('two');
   });
 
+  it('is not needed to hide a phone’s keyboard', async () => {
+    await open();
+    press('Find');
+    await type('one');
+    press('Hide keyboard');
+    expect(button('Next match')).toHaveFocus();
+    expect(count()).toBe('1 of 3');
+  });
+
   it('without a match leaves the selection as it was', async () => {
     const e = await open();
     act(() => e.view.dispatch({ selection: { anchor: 5 } }));
@@ -267,6 +305,35 @@ describe('Options', () => {
     expect(option(/Undo/)).toHaveAttribute('aria-disabled', 'true');
     expect(option(/Undo/)).toHaveAttribute('title', 'Nothing to undo');
   });
+
+  it('gives the focus back to its button, which Safari does not focus on a click', async () => {
+    await open();
+    press('Find');
+    expect(field()).toHaveFocus();
+    // What has the focus when the menu opens gets it back when it closes.
+    const { showModal } = HTMLDialogElement.prototype;
+    let before: Element | null = null;
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) {
+      before = document.activeElement;
+      showModal.call(this);
+    });
+    press('Options');
+    expect(before).toBe(button('Options'));
+  });
+
+  it('acts only on the text it was opened for', async () => {
+    const e = await open();
+    press('Find');
+    await type('one');
+    press('Options');
+    host.files.set('/wt/a.md', 'zero one');
+    act(() => host.fsListeners.forEach((l) => l({ paths: ['/a.md'], epoch: 1 })));
+    await wait(1000);
+    act(() => e.view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' }));
+    fireEvent.click(option(/Undo/));
+    expect(said()).toBe('Can’t undo right now');
+    expect(e.view.state.doc.toString()).toBe('xzero one');
+  });
 });
 
 describe('around the search', () => {
@@ -277,8 +344,8 @@ describe('around the search', () => {
     key(field(), 'Enter');
     const scrolled = vi.spyOn(e.view, 'dispatch');
     act(() => void window.dispatchEvent(new Event('resize')));
-    await wait();
     expect(scrolled).toHaveBeenCalledOnce();
+    await wait();
     expect(field()).toHaveValue('one');
     expect(count()).toBe('2 of 3');
   });
@@ -298,6 +365,22 @@ describe('around the search', () => {
     expect(document.querySelector('.cm-found')).toBeNull();
     press('Find');
     expect(field()).toHaveValue('');
+  });
+
+  it('leaves no marks when the working tree goes away and comes back', async () => {
+    const e = await open();
+    press('Find');
+    await type('one');
+    const { mounts } = host;
+    host.mounts = [];
+    e.rerender();
+    await wait();
+    host.mounts = mounts;
+    e.rerender();
+    await wait();
+    expect(bar()).toBeNull();
+    expect(EditorView.findFromDOM(e.container)?.state.doc.toString()).toBe('one two one two one');
+    expect(document.querySelector('.cm-found')).toBeNull();
   });
 
   it('a change from outside is searched again without moving the user', async () => {

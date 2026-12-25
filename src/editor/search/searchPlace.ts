@@ -80,54 +80,53 @@ export const startSearch = (state: EditorState, back: StateEffect<unknown> | nul
   effects: setPlace.of({ ...NOWHERE, at: state.selection.main.from, back, then: 'show' }),
 });
 
-/** The user is looking for something else: show the first match as soon as there is one. */
-export const searchAgain = (state: EditorState): TransactionSpec => ({
-  effects: setPlace.of({
-    ...(searchPlace(state) ?? NOWHERE),
-    matches: null,
-    current: null,
-    then: 'show',
-    wrapped: null,
-  }),
+/** Go on in a document that was reloaded. Its state is new, so `last` is where the search was
+ *  in the old text. That may be longer than this one, and its matches mean nothing here. */
+export const resumeSearch = (state: EditorState, last: SearchPlace): TransactionSpec => ({
+  effects: setPlace.of({ ...NOWHERE, at: Math.min(last.current?.from ?? last.at, state.doc.length), then: last.then }),
 });
 
-/** The matches of this text are known. `at` is for a document that was reloaded: its state
- *  is new and does not know where the search was. */
-export function foundMatches(state: EditorState, matches: MatchList, at = 0): TransactionSpec {
-  const place = searchPlace(state) ?? { ...NOWHERE, at };
+/** The user is looking for something else: show the first match as soon as there is one. */
+export function searchAgain(state: EditorState): TransactionSpec | null {
+  const place = searchPlace(state);
+  return place && { effects: setPlace.of({ ...place, matches: null, current: null, then: 'show', wrapped: null }) };
+}
+
+/** The matches of this text are known. For `room`, see `intoView`. */
+export function foundMatches(state: EditorState, matches: MatchList, room: number): TransactionSpec | null {
+  const place = searchPlace(state);
+  if (!place) return null;
   const known = { ...place, matches, then: null };
-  if (place.then === 'show') return goTo(known, first(matches, place.at));
+  if (place.then === 'show') return goTo(known, first(matches, place.at), room);
   const { current } = place;
   const index = current ? matches.indexFrom(current.from) : matches.length;
   const kept = index < matches.length && sameRange(matches.at(index), current) ? current : null;
   const settled = { ...known, current: kept };
-  return place.then ? step(settled, matches, place.then) : { effects: setPlace.of(settled) };
+  return place.then ? step(settled, matches, place.then, room) : { effects: setPlace.of(settled) };
 }
 
 /** Go to the next or the previous match, now or as soon as the matches are known. */
-export function moveOn(state: EditorState, direction: Direction): TransactionSpec | null {
+export function moveOn(state: EditorState, direction: Direction, room: number): TransactionSpec | null {
   const place = searchPlace(state);
   if (!place) return null;
-  if (place.matches) return place.matches.length > 0 ? step(place, place.matches, direction) : null;
+  if (place.matches) return place.matches.length > 0 ? step(place, place.matches, direction, room) : null;
   return { effects: setPlace.of({ ...place, then: direction }) };
 }
 
-/** Scroll the current match into view, if there is one. */
-export function showCurrent(state: EditorState): TransactionSpec | null {
-  const current = searchPlace(state)?.current;
-  return current ? { effects: intoView(current) } : null;
-}
-
 /** Leave the search with the current match selected, or else where the user was. */
-export function endSearch(state: EditorState): TransactionSpec {
+export function endSearch(state: EditorState, room: number): TransactionSpec {
   const place = searchPlace(state);
   const done = setPlace.of(null);
   if (place?.current) {
     const { from, to } = place.current;
-    return { effects: [done, intoView(place.current)], selection: { anchor: from, head: to } };
+    return { effects: [done, intoView(place.current, room)], selection: { anchor: from, head: to } };
   }
   return { effects: place?.back ? [done, place.back] : done };
 }
+
+/** Leave the search without moving anything. */
+export const dropSearch = (state: EditorState): TransactionSpec | null =>
+  searchPlace(state) && { effects: setPlace.of(null) };
 
 /** Which of `matches` is the current one. */
 export const currentIndex = ({ matches, current }: SearchPlace): number | null =>
@@ -139,9 +138,9 @@ const sameRange = (a: MatchRange, b: MatchRange | null) => a.from === b?.from &&
 const first = (matches: MatchList, position: number) =>
   matches.length === 0 ? null : matches.indexFrom(position) % matches.length;
 
-function step(place: SearchPlace, matches: MatchList, direction: Direction): TransactionSpec {
+function step(place: SearchPlace, matches: MatchList, direction: Direction, room: number): TransactionSpec {
   const { length } = matches;
-  if (length === 0) return goTo(place, null);
+  if (length === 0) return goTo(place, null, room);
   const here = currentIndex(place);
   const index =
     direction === 'previous'
@@ -151,17 +150,74 @@ function step(place: SearchPlace, matches: MatchList, direction: Direction): Tra
         : here + 1;
   const wrapped = index < 0 || index === length ? direction : null;
   const target = (index + length) % length;
-  return goTo({ ...place, at: matches.at(target).from }, target, wrapped);
+  return goTo({ ...place, at: matches.at(target).from }, target, room, wrapped);
 }
 
-function goTo(place: SearchPlace, index: number | null, wrapped: Direction | null = null): TransactionSpec {
+function goTo(
+  place: SearchPlace,
+  index: number | null,
+  room: number,
+  wrapped: Direction | null = null,
+): TransactionSpec {
   const current = index === null ? null : place.matches!.at(index);
   const placed = setPlace.of({ ...place, current, wrapped });
-  return { effects: current ? [placed, intoView(current)] : placed };
+  return { effects: current ? [placed, intoView(current, room)] : placed };
 }
 
-/** With a line or two around it. */
-const intoView = ({ from }: MatchRange) => EditorView.scrollIntoView(from, { y: 'nearest', yMargin: 40 });
+/** With a line or two around it. `room` is what `roomAroundLine` says: a larger margin would
+ *  push the match itself out of a low pane. */
+const intoView = ({ from }: MatchRange, room: number) =>
+  EditorView.scrollIntoView(from, { y: 'nearest', yMargin: Math.min(room, 40) });
+
+/** The pixels above and below a line in the middle of the pane. */
+export const roomAroundLine = (view: EditorView): number =>
+  Math.max(0, (view.scrollDOM.clientHeight - view.defaultLineHeight) / 2);
+
+// --- keeping it on screen ----------------------------------------------------
+
+/** Keeps the current match on screen when the pane gets another size: a phone's keyboard opens
+ *  and closes, and the phone turns. Not if the user has scrolled away from the match. */
+const keepOnScreen = ViewPlugin.fromClass(
+  class {
+    private onScreen = true;
+    private readonly view: EditorView;
+
+    constructor(view: EditorView) {
+      this.view = view;
+      window.addEventListener('resize', this.resized);
+    }
+
+    update(update: ViewUpdate) {
+      // Whoever sets a current match also scrolls to it.
+      if (searchPlace(update.state)?.current !== searchPlace(update.startState)?.current) this.onScreen = true;
+    }
+
+    scrolled() {
+      const current = searchPlace(this.view.state)?.current;
+      if (!current) return;
+      const match = this.view.coordsAtPos(current.from);
+      const pane = this.view.scrollDOM.getBoundingClientRect();
+      this.onScreen = match !== null && match.bottom > pane.top && match.top < pane.bottom;
+    }
+
+    private readonly resized = () => {
+      const { view } = this;
+      const current = searchPlace(view.state)?.current;
+      if (current && this.onScreen) view.dispatch({ effects: intoView(current, roomAroundLine(view)) });
+    };
+
+    destroy() {
+      window.removeEventListener('resize', this.resized);
+    }
+  },
+  {
+    eventObservers: {
+      scroll() {
+        this.scrolled();
+      },
+    },
+  },
+);
 
 // --- drawing -----------------------------------------------------------------
 
@@ -199,4 +255,4 @@ function draw(view: EditorView, { current }: SearchPlace, matches: MatchList): D
   return Decoration.set(marks);
 }
 
-export const searchExtension: Extension = [placeField, drawMatches];
+export const searchExtension: Extension = [placeField, drawMatches, keepOnScreen];

@@ -32,10 +32,14 @@ export interface FindBarProps {
 const SPEAK_MS = 400;
 const NO_WORDS = 'Segmenter' in Intl ? null : 'This browser can’t tell where words end';
 
+/** Keyboards for another script have another letter on that key. CodeMirror takes it as well. */
+const isF = ({ key, keyCode }: KeyboardEvent) => key.toLowerCase() === 'f' || (keyCode === 70 && key > '\x7f');
+
 export function FindBar({ finder, find, document, history, replace, announce, onClose }: FindBarProps) {
   const { inputs, opened, moves } = find;
   const [typed, setTyped] = useState(inputs.query);
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  // The document the menu was opened for.
+  const [optionsFor, setOptionsFor] = useState<DocumentIdentity | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLButtonElement>(null);
@@ -44,10 +48,12 @@ export function FindBar({ finder, find, document, history, replace, announce, on
   const compactRow = useCompactRow();
 
   const status = { ...find, count: find.scan?.matches.length ?? null };
-  const label = useSettled(findLabel(status), find.status !== 'searching');
-  const spoken = findSpoken(status);
-  // An open word is not searched yet, but a move ends it.
-  const refusal = typed === inputs.query ? moveRefusal(status) : null;
+  // A word that an input method has open is not searched yet, so there is no result to show
+  // for it. But a move ends the word.
+  const searched = typed === inputs.query;
+  const label = useSettled(searched ? findLabel(status) : '', find.status !== 'searching');
+  const spoken = searched ? findSpoken(status) : null;
+  const refusal = searched ? moveRefusal(status) : null;
 
   // Also when Find is asked for while it is open.
   useLayoutEffect(() => {
@@ -84,7 +90,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     byTouch.current = false;
     // The keys of an input method are its own. Safari sends its last Enter as key code 229.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    const findKey = e.key.toLowerCase() === 'f' && (APPLE ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey;
+    const findKey = isF(e) && (APPLE ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey;
     if (e.key === 'Escape') onClose(false);
     else if (findKey) finder.open();
     else if (e.key === 'Enter' && e.target === field.current) move(e.shiftKey ? 'previous' : 'next');
@@ -161,12 +167,12 @@ export function FindBar({ finder, find, document, history, replace, announce, on
               icon={<Ellipsis size={18} aria-hidden />}
               label="Options"
               opens="dialog"
-              expanded={optionsOpen}
+              expanded={optionsFor !== null}
               onPress={() => {
                 // The menu gives the focus back to what had it. Safari does not focus a
                 // button that is clicked.
                 options.current?.focus();
-                setOptionsOpen(true);
+                setOptionsFor(document);
               }}
             />
             <ToolButton icon={<X size={18} aria-hidden />} label="Done" onPress={() => onClose(byTouch.current)} />
@@ -174,7 +180,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
         </div>
         {replace?.row}
       </div>
-      {optionsOpen && (
+      {optionsFor && (
         <ToolMenu
           label="Options"
           anchor={options}
@@ -193,8 +199,8 @@ export function FindBar({ finder, find, document, history, replace, announce, on
             },
             ...history,
           ]}
-          onPick={(entry) => entry.run(document)}
-          onClose={() => setOptionsOpen(false)}
+          onPick={(entry) => entry.run(optionsFor)}
+          onClose={() => setOptionsFor(null)}
         />
       )}
     </>

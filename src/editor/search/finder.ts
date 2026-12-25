@@ -11,13 +11,15 @@ import type { DocumentToken } from '../../core/documentIdentity';
 import { MatchScanner, type ScanResult } from './matches';
 import {
   currentIndex,
+  dropSearch,
   endSearch,
   foundMatches,
   moveOn,
+  resumeSearch,
   searchAgain,
-  showCurrent,
   startSearch,
   type Direction,
+  type SearchPlace,
 } from './searchPlace';
 
 export interface FindInputs {
@@ -54,7 +56,7 @@ export class Finder {
   /** The file being searched, in the numbering of `DocumentIdentity`. */
   private epoch = 0;
   /** Where the search last was, for when the file is reloaded. */
-  private at = 0;
+  private place: SearchPlace | null = null;
   /** The text that was scanned last, or is being scanned. */
   private scanned: DocumentToken | null = null;
   private result: ScanResult<DocumentToken> | null = null;
@@ -78,6 +80,8 @@ export class Finder {
       stop();
       if (commands.searchKeys === keys) commands.searchKeys = null;
       this.reset();
+      const now = commands.getSnapshot();
+      if (now) commands.dispatch(now.token, dropSearch);
     };
   };
 
@@ -141,14 +145,8 @@ export class Finder {
     this.moves += 1;
     this.commands.endComposition();
     const now = this.commands.getSnapshot();
-    if (now) this.commands.dispatch(now.token, (state) => moveOn(state, direction));
+    if (now) this.commands.dispatch(now.token, (state, room) => moveOn(state, direction, room));
     this.follow();
-  };
-
-  /** Keep the current match on screen when the pane has another size. */
-  show = (): void => {
-    const now = this.commands.getSnapshot();
-    if (this.inputs && now) this.commands.dispatch(now.token, showCurrent);
   };
 
   /** Something may have changed: the document, the inputs or the result. */
@@ -157,7 +155,13 @@ export class Finder {
     // For good: it must not open by itself when that file comes back.
     if (this.inputs && now?.token.epoch !== this.epoch) this.reset();
     if (this.inputs && now) {
-      if (now.search) this.at = now.search.current?.from ?? now.search.at;
+      // The file was reloaded. This call comes back here, with a place.
+      if (!now.search && this.place) {
+        const last = this.place;
+        this.commands.dispatch(now.token, (state) => resumeSearch(state, last));
+        return;
+      }
+      this.place = now.search;
       if (now.token !== this.scanned) void this.scan(now.token, this.inputs);
       this.refresh(now, this.inputs);
     }
@@ -178,8 +182,8 @@ export class Finder {
     const result = await this.scanner.scan({ ...inputs, text, token });
     if (result.status === 'cancelled' || token !== this.scanned) return;
     this.result = result;
-    this.commands.dispatch(token, (state) =>
-      result.status === 'complete' ? foundMatches(state, result.matches, this.at) : searchAgain(state),
+    this.commands.dispatch(token, (state, room) =>
+      result.status === 'complete' ? foundMatches(state, result.matches, room) : searchAgain(state),
     );
     this.follow();
   }
@@ -205,7 +209,7 @@ export class Finder {
   private reset(): void {
     this.scanner.cancel();
     clearTimeout(this.waiting);
-    this.inputs = this.scanned = this.result = null;
+    this.inputs = this.scanned = this.result = this.place = null;
     if (!this.view) return;
     this.view = null;
     this.emit();
