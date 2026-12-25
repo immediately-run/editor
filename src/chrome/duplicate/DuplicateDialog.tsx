@@ -144,13 +144,7 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      aria-busy={creating}
-      // Enter held down on a button below that hands the focus to the field must not go on to
-      // send the form.
-      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
-    >
+    <form onSubmit={submit} aria-busy={creating}>
       <label htmlFor={fieldId}>Name of the copy</label>
       <input
         id={fieldId}

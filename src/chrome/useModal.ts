@@ -11,7 +11,8 @@ export function useModal(ref: RefObject<HTMLDialogElement | null>, onClose: () =
     return () => element.close();
   }, [ref]);
   return {
-    // Enter held down on the button that opened this must not press the ones in here.
+    // Enter held down on the button that opened this must not press the ones in here. Nor must
+    // it go on to send a form, if a button in here hands the focus to its field.
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key === 'Enter' && e.repeat) e.preventDefault();
     },
