@@ -264,6 +264,55 @@ describe('closing', () => {
     expect(e.selection()).toEqual([7, 10]);
   });
 
+  describe('without a match, after a reload, goes back to the same line and column', () => {
+    /** The search starts in the middle of "two", with that line on top. */
+    const searching = async () => {
+      const e = open('one\ntwo\nthree', [5, 7]);
+      vi.spyOn(e.view, 'scrollSnapshot').mockReturnValue(EditorView.scrollIntoView(4));
+      await e.find('three');
+      return e;
+    };
+    const closed = async (e: Editor) => {
+      await e.find('zzz');
+      scrolls.length = 0;
+      e.finder.close();
+      return [scrolls, e.selection()];
+    };
+
+    it.each([
+      ['the same text', 'one\ntwo\nthree', 4, [5, 7]],
+      ['a longer line before it', 'one, and more\ntwo\nthree', 14, [15, 17]],
+      ['a shorter line there', 'one\nt\nthree', 4, [5, 5]],
+      ['fewer lines', 'one', 3, [3, 3]],
+      ['no text', '', 0, [0, 0]],
+    ])('in %s', async (_, text, line, selection) => {
+      const e = await searching();
+      e.load(text, id(1, 2));
+      expect(await closed(e)).toEqual([[line], selection]);
+    });
+
+    it('also after two, the second before the first was searched, and an edit', async () => {
+      const e = await searching();
+      e.load('one, and more\ntwo\nthree', id(1, 2));
+      e.load('1\ntwo\nthree', id(1, 3));
+      e.view.dispatch({ changes: { from: 0, insert: '- ' } });
+      expect(await closed(e)).toEqual([[4], [5, 7]]);
+    });
+
+    it('unless the user has gone elsewhere, before it or since', async () => {
+      const e = await searching();
+      e.load('one\ntwo\nthree', id(1, 2));
+      e.view.dispatch({ selection: { anchor: 1 } });
+      expect(await closed(e)).toEqual([[], [1, 1]]);
+
+      const f = await searching();
+      f.view.dispatch({ selection: { anchor: 1 } });
+      f.load('one\ntwo\nthree', id(1, 2));
+      // A reload puts the caret at the start, with or without a search.
+      expect(await closed(f)).toEqual([[], [0, 0]]);
+    });
+  });
+
   it('starts afresh the next time', async () => {
     const e = open('one two');
     await e.find('zzz');
@@ -407,10 +456,13 @@ describe('what others do to the text', () => {
     scrolls.length = 0;
     window.dispatchEvent(new Event('resize'));
     await new Promise(requestAnimationFrame);
+    await settle();
     expect(e.currentMark()).toBeUndefined();
+    expect(scrolls).toEqual([]);
     e.finder.close();
     expect(e.selection()).toEqual([0, 0]);
-    expect(scrolls).toEqual([]);
+    // Back to where the search began.
+    expect(scrolls).toEqual([0]);
   });
 
   it('a reload with less text does not break an edit that comes before the search', async () => {

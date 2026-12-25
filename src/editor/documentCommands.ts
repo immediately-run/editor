@@ -7,7 +7,7 @@
 // (the shape `useSyncExternalStore` takes) and calls the commands.
 
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
-import type { EditorState, StateEffect, TransactionSpec } from '@codemirror/state';
+import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import {
   sameDocument,
@@ -16,6 +16,7 @@ import {
   type DocumentIdentity,
   type DocumentToken,
 } from '../core/documentIdentity';
+import type { ScrollPosition } from './sameLine';
 import type { SearchKeys } from './search/keys';
 import { dropSearch, roomAroundLine, searchPlace, type SearchPlace } from './search/searchPlace';
 
@@ -75,7 +76,7 @@ export class DocumentCommands {
     this.view && this.snapshot && sameToken(token, this.snapshot.token) ? look(this.view.state) : null;
 
   /** Scrolls back to where the document is now. */
-  scrollPosition = (document: DocumentIdentity): StateEffect<unknown> | null =>
+  scrollPosition = (document: DocumentIdentity): ScrollPosition | null =>
     this.viewOf(document)?.scrollSnapshot() ?? null;
 
   /** Whether an input method has text open in the document. There is no event for its end

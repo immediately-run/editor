@@ -8,6 +8,7 @@
 // about to scroll to.
 
 import {
+  EditorSelection,
   SelectionRange,
   StateEffect,
   StateField,
@@ -17,6 +18,7 @@ import {
   type TransactionSpec,
 } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { onSameLine, scrollOnSameLine, type ScrollPosition } from '../sameLine';
 import type { MatchList, MatchRange } from './matches';
 
 export type Direction = 'next' | 'previous';
@@ -36,9 +38,9 @@ export interface SearchPlace {
   /** The last step went past the end of the text, or its start. */
   wrapped: Direction | null;
   /** Scrolls back to where the user was, until they go elsewhere themselves. */
-  back: StateEffect<unknown> | null;
+  back: ScrollPosition | null;
   /** Where their selection is: `'here'` in the text, until replacing a match moves that one, and
-   *  `null` when it was lost with the text that was reloaded. */
+   *  `null` when a reload has lost it. */
   selection: 'here' | SelectionRange | null;
 }
 
@@ -110,21 +112,29 @@ const NOWHERE: SearchPlace = {
 };
 
 /** Search from the selection. `back` is the scroll position to return to. */
-export const startSearch = (state: EditorState, back: StateEffect<unknown> | null): TransactionSpec => ({
+export const startSearch = (state: EditorState, back: ScrollPosition | null): TransactionSpec => ({
   effects: setPlace.of({ ...NOWHERE, at: state.selection.main.from, back, selection: 'here', then: 'show' }),
 });
 
-/** Go on in a document that was reloaded. Its state is new, so `last` is where the search was
- *  in the old text. That may be longer than this one, and its matches mean nothing here. */
-export function resumeSearch(state: EditorState, { current, was, at, then }: SearchPlace): TransactionSpec {
-  const { length } = state.doc;
-  const last = current ?? was;
+/** Go on in a document that was reloaded. Its state is new, and `last` is the one before. The
+ *  text in that may be longer than this one, and its matches mean nothing here. */
+export function resumeSearch({ doc }: EditorState, last: EditorState): TransactionSpec | null {
+  const place = searchPlace(last);
+  if (!place) return null;
+  const { at, then, back, selection } = place;
+  const match = place.current ?? place.was;
+  // The new state has the caret at the start. If closing no longer goes back, that one stays,
+  // as after any reload: the user may have scrolled away from the old one.
+  const kept = selection === 'here' ? back && last.selection.main : selection;
+  const move = (position: number) => onSameLine(position, last.doc, doc);
   return {
     effects: setPlace.of({
       ...NOWHERE,
-      was: last && last.to <= length ? last : null,
-      at: Math.min(last?.from ?? at, length),
+      was: match && match.to <= doc.length ? match : null,
+      at: Math.min(match?.from ?? at, doc.length),
       then,
+      back: back && scrollOnSameLine(back, last.doc, doc),
+      selection: kept && EditorSelection.range(move(kept.anchor), move(kept.head)),
     }),
   };
 }
@@ -179,6 +189,8 @@ export function endSearch(state: EditorState, room: number): TransactionSpec {
     const { from, to } = place.current;
     return { effects: [done, ...intoView(place.current, room)], selection: { anchor: from, head: to } };
   }
+  // The text was reloaded a moment ago. The user is still at a match, as far as anybody knows.
+  if (place?.was) return { effects: done };
   const { back = null, selection = null } = place ?? {};
   if (!(selection instanceof SelectionRange)) return { effects: back ? [done, back] : done };
   // Without `back`, the text may be far from there by now.

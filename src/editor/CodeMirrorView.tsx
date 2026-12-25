@@ -7,7 +7,7 @@
 // and reports the new text up via `onChange`; persistence is debounced upstream.
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { ChangeSet, EditorState, Compartment, type Extension, type Text } from "@codemirror/state";
+import { EditorState, Compartment, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { baseExtensions } from "./codemirrorSetup";
@@ -15,6 +15,7 @@ import { languageExtension } from "./language";
 import { editorTheme } from "./theme";
 import { searchKeymap } from "./search/keys";
 import { searchExtension, searchPlace } from "./search/searchPlace";
+import { scrollOnSameLine } from "./sameLine";
 import { toCodeMirrorMarks, type SourceError } from "../core/diagnostics";
 import {
   sameDocument,
@@ -68,13 +69,7 @@ function placeOf(view: EditorView) {
   view.elementAtHeight(0);
   const { doc } = view.state;
   const snapshot = view.scrollSnapshot();
-  const { number, from } = doc.lineAt(snapshot.value.range.from);
-  // The snapshot has an offset, and a change further up makes that another line. So move it
-  // to where the line with this number starts, or to the end of a text that has fewer.
-  return (next: Text) => {
-    const to = number <= next.lines ? next.line(number).from : next.length;
-    return snapshot.map(ChangeSet.of({ from: 0, to: from, insert: next.slice(0, to) }, doc.length));
-  };
+  return (next: Text) => scrollOnSameLine(snapshot, doc, next);
 }
 
 export function CodeMirrorView({
@@ -166,7 +161,8 @@ export function CodeMirrorView({
         ],
       }),
     );
-    if (place) v.dispatch({ effects: place(v.state.doc) });
+    const back = place?.(v.state.doc);
+    if (back) v.dispatch({ effects: back });
     if (!reloaded) v.scrollDOM.scrollTop = 0;
     shown.current = identity;
     now.commands.show(v, identity, now.access);
