@@ -7,7 +7,7 @@
 // (the shape `useSyncExternalStore` takes) and calls the commands.
 
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
-import type { EditorState, TransactionSpec } from '@codemirror/state';
+import type { EditorState, StateEffect, TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import {
   sameDocument,
@@ -16,14 +16,19 @@ import {
   type DocumentIdentity,
   type DocumentToken,
 } from '../core/documentIdentity';
+import type { SearchKeys } from './search/keys';
+import { dropSearch, roomAroundLine, searchPlace, type SearchPlace } from './search/searchPlace';
 
 export interface DocumentSnapshot {
+  /** The same object until the text or the access changes. */
   token: DocumentToken;
   access: Exclude<DocumentAccess, 'unavailable'>;
   /** The main selection, in UTF-16 offsets. */
   selection: { anchor: number; head: number };
   undoDepth: number;
   redoDepth: number;
+  /** Where an open search is, or `null`. */
+  search: SearchPlace | null;
 }
 
 export class DocumentCommands {
@@ -35,6 +40,8 @@ export class DocumentCommands {
   private revision = 0;
   private snapshot: DocumentSnapshot | null = null;
   private listeners = new Set<() => void>();
+  /** What Ctrl+F and Escape do in the text, while there is a Find to do it. */
+  searchKeys: SearchKeys | null = null;
 
   // --- for callers -----------------------------------------------------------
 
@@ -50,18 +57,30 @@ export class DocumentCommands {
   /** Apply `spec` if the document is exactly as it was when `token` was read: offsets
    *  in `spec` mean nothing in any other text. Moving the selection also works where
    *  editing does not. A function can look at the state first, and return `null` to
-   *  leave it alone. Returns whether something was applied. */
+   *  leave it alone. It also gets `roomAroundLine`. Returns whether something was applied. */
   dispatch = (
     token: DocumentToken,
-    spec: TransactionSpec | ((state: EditorState) => TransactionSpec | null),
+    spec: TransactionSpec | ((state: EditorState, room: number) => TransactionSpec | null),
   ): boolean => {
     const view = this.view;
     if (!view || !this.snapshot || !sameToken(token, this.snapshot.token)) return false;
-    const wanted = typeof spec === 'function' ? spec(view.state) : spec;
+    const wanted = typeof spec === 'function' ? spec(view.state, roomAroundLine(view)) : spec;
     if (!wanted || (wanted.changes !== undefined && !this.canEdit(view))) return false;
     view.dispatch(wanted);
     return true;
   };
+
+  /** Look something up in the document, or `null` if it is not the one `token` names. */
+  read = <T>(token: DocumentToken, look: (state: EditorState) => T): T | null =>
+    this.view && this.snapshot && sameToken(token, this.snapshot.token) ? look(this.view.state) : null;
+
+  /** Scrolls back to where the document is now. */
+  scrollPosition = (document: DocumentIdentity): StateEffect<unknown> | null =>
+    this.viewOf(document)?.scrollSnapshot() ?? null;
+
+  /** Whether an input method has text open in the document. There is no event for its end
+   *  that every browser sends. */
+  isComposing = (): boolean => this.view?.composing ?? false;
 
   /** Undo the user's last edit of this document. A later edit of the same document
    *  does not refuse it: undo always means the latest one. */
@@ -94,11 +113,14 @@ export class DocumentCommands {
   /** A phone's keyboard keeps the word being typed open as a composition, which is just
    *  when Undo is wanted. Leaving the text ends it. */
   private readyForHistory(view: EditorView): boolean {
-    if (this.access === 'edit' && view.composing) {
-      view.contentDOM.blur();
-      view.focus();
-    }
+    if (this.access === 'edit') this.endComposition();
     return this.canEdit(view);
+  }
+
+  endComposition(): void {
+    if (!this.view?.composing) return;
+    this.view.contentDOM.blur();
+    this.view.focus();
   }
 
   private canEdit(view: EditorView): boolean {
@@ -122,9 +144,13 @@ export class DocumentCommands {
     if (access === this.access) return;
     this.access = access;
     this.refresh(true);
+    // Whoever kept a search there has just been told that the document is gone, and cannot
+    // reach it any more. The view may well show the same state again.
+    const gone = access === 'unavailable' && this.view && dropSearch(this.view.state);
+    if (gone) this.view?.dispatch(gone);
   }
 
-  /** A transaction changed the text or the selection of `view`. */
+  /** A transaction changed the text, the selection or the search of `view`. */
   changed(view: EditorView, docChanged: boolean): void {
     if (view === this.view) this.refresh(docChanged);
   }
@@ -144,11 +170,15 @@ export class DocumentCommands {
       const { state } = this.view;
       const { anchor, head } = state.selection.main;
       this.snapshot = {
-        token: { ...this.identity, revision: this.revision },
+        token:
+          this.snapshot?.token.revision === this.revision
+            ? this.snapshot.token
+            : { ...this.identity, revision: this.revision },
         access: this.access,
         selection: { anchor, head },
         undoDepth: undoDepth(state),
         redoDepth: redoDepth(state),
+        search: searchPlace(state),
       };
     } else {
       this.snapshot = null;

@@ -136,7 +136,12 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.ed-more kbd {
+.ed-more button[aria-disabled='true'] {
+  color: var(--text-3);
+  cursor: default;
+}
+.ed-more kbd,
+.ed-more svg {
   flex: none;
   color: var(--text-2);
   font: inherit;

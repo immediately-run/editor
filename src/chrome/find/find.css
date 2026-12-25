@@ -1,0 +1,91 @@
+/* The Find bar. It stands where the toolbar's row was, and uses its buttons. */
+.ed-find {
+  container-type: inline-size;
+  /* However little a phone's keyboard leaves, a line of the text stays in sight. */
+  max-height: calc(100dvh - 3.5em);
+  overflow-y: auto;
+}
+.ed-find-row {
+  display: flex;
+  align-items: center;
+}
+.ed-find-row > div {
+  display: flex;
+  flex: none;
+}
+.ed-find-field {
+  flex: 1 1 0;
+  /* What makes the row compact when it does not fit. */
+  min-width: 200px;
+  min-height: calc(var(--tool) - 6px);
+  margin: 3px 4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+[data-compact='true'] > .ed-find-field {
+  min-width: 3em;
+}
+.ed-find-field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.ed-find-field::placeholder {
+  color: var(--text-3);
+}
+@media (any-pointer: coarse) {
+  .ed-find-field {
+    /* Below 16px, iOS zooms in on a field that gets the focus. */
+    font-size: 16px;
+  }
+}
+.ed-find-count {
+  flex: none;
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Four buttons leave no room for the query and the count: the count goes below. */
+@container (max-width: 359px) {
+  .ed-find-row[data-compact='true'] {
+    flex-wrap: wrap;
+  }
+  [data-compact='true'] > .ed-find-count {
+    order: 1;
+    flex: 0 0 100%;
+    min-height: 18px;
+    padding: 0 12px 2px;
+  }
+}
+/* When a phone's keyboard leaves very little, offer to put it away. */
+.ed-find-row > .ed-find-keyboard {
+  display: none;
+}
+@media (max-height: 260px) and (any-pointer: coarse) {
+  .ed-find:has(input:focus) .ed-find-keyboard {
+    display: flex;
+  }
+}
+/* The text needs that line more than the count does. It is still read out. */
+@container (max-width: 359px) {
+  @media (max-height: 260px) {
+    [data-compact='true'] > .ed-find-count {
+      display: none;
+    }
+  }
+}
+
+/* ---- Matches in the text ---- */
+.cm-host .cm-found {
+  border-radius: 2px;
+  background: var(--cm-found);
+}
+/* Told apart by more than its color. */
+.cm-host .cm-found-current {
+  outline: 2px solid var(--cm-found-current);
+}

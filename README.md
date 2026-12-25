@@ -53,6 +53,11 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **One row of controls** (`src/chrome/toolbar/`): Undo, Redo and More. Find and Duplicate
   file have a slot each, `useFindFeature` and `useDuplicateFeature`. A slot that returns
   null shows nothing; `feature.ts` says what one can add.
+- **Find never moves the selection** while it is open. `Finder` (`src/editor/search/finder.ts`)
+  has the query and the scan; the editor state has the matches, the current one and the way
+  back (`searchPlace.ts`), so edits move them along. A move of the selection is therefore the
+  user's or a jump to a build error, and the search follows it. Replace goes in the slot
+  `useReplace`.
 - **Replacing goes through a preview** (`src/editor/search/replacement.ts`). It uses the
   ranges of one scan (`matches.ts`), applies them as one undo step or not at all, and returns
   a receipt that can undo that step until the document changes again.

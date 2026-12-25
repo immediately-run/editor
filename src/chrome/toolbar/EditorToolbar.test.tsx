@@ -23,9 +23,6 @@ vi.mock('../find/useFindFeature', () => ({
 }));
 vi.mock('../duplicate/useDuplicateFeature', () => ({ useDuplicateFeature: () => slots.duplicate }));
 
-// jsdom lays nothing out; CodeMirror asks for these when it draws a focused selection.
-Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-
 const doc = (generation: number): DocumentIdentity => ({ epoch: 1, mount: 'one', path: '/posts/a.md', generation });
 
 function open(first: { access?: DocumentAccess } = {}) {

@@ -1,24 +1,26 @@
-// The menu behind More: under its button, or a sheet at the bottom of a phone. A modal
+// The menu behind a button like More: under that button, or a sheet at the bottom of a phone. A modal
 // `<dialog>` in both, for the browser's focus trap, its Escape key, and the focus it gives
 // back to the button.
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { Check } from 'lucide-react';
 import { menuTop } from '../../core/toolbar';
 import type { MenuEntry } from './feature';
 
-export interface MoreMenuProps {
+export interface ToolMenuProps {
+  /** Its name, that of the button. */
+  label: string;
   /** The button that opened it. It must have the focus. */
   anchor: RefObject<HTMLElement | null>;
   entries: MenuEntry[];
   /** What can be done with the file as a whole. */
-  fileEntries: MenuEntry[];
-  fileName: string;
+  file?: { name: string; entries: MenuEntry[] };
   /** The menu is closed by then, and the focus back on `anchor`. */
   onPick: (entry: MenuEntry) => void;
   onClose: () => void;
 }
 
-export function MoreMenu({ anchor, entries, fileEntries, fileName, onPick, onClose }: MoreMenuProps) {
+export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: ToolMenuProps) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -43,12 +45,16 @@ export function MoreMenu({ anchor, entries, fileEntries, fileName, onPick, onClo
       <li key={entry.label}>
         <button
           type="button"
+          title={entry.refusal ?? undefined}
+          aria-disabled={entry.refusal ? true : undefined}
+          aria-pressed={entry.checked}
           onClick={() => {
             dialog.current?.close();
             onPick(entry);
           }}
         >
           <span>{entry.label}</span>
+          {entry.checked && <Check size={16} aria-hidden />}
           {entry.shortcut && <kbd>{entry.shortcut}</kbd>}
         </button>
       </li>
@@ -58,19 +64,19 @@ export function MoreMenu({ anchor, entries, fileEntries, fileName, onPick, onClo
     <dialog
       ref={dialog}
       className="ed-more"
-      aria-label="More"
+      aria-label={label}
       onClose={() => !dialog.current?.open && onClose()}
       // The content covers the dialog, so this is a click beside it.
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="ed-more-body">
         <ul>{list(entries)}</ul>
-        {fileEntries.length > 0 && (
+        {file && file.entries.length > 0 && (
           <section>
             <h2>
-              File <bdi>{fileName}</bdi>
+              File <bdi>{file.name}</bdi>
             </h2>
-            <ul>{list(fileEntries)}</ul>
+            <ul>{list(file.entries)}</ul>
           </section>
         )}
         <button type="button" className="ed-more-close" onClick={onClose}>

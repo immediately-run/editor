@@ -13,6 +13,8 @@ import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { baseExtensions } from "./codemirrorSetup";
 import { languageExtension } from "./language";
 import { editorTheme } from "./theme";
+import { searchKeymap } from "./search/keys";
+import { searchExtension, searchPlace } from "./search/searchPlace";
 import { toCodeMirrorMarks, type SourceError } from "../core/diagnostics";
 import {
   sameDocument,
@@ -125,12 +127,16 @@ export function CodeMirrorView({
       EditorState.create({
         doc: now.doc,
         extensions: [
+          // First, so that a match is one mark around the colors of the syntax.
+          searchExtension,
+          searchKeymap(() => latest.current.commands.searchKeys),
           baseExtensions,
           languageExtension(now.path),
           themeC.current.of(editorTheme(now.theme)),
           accessC.current.of(accessExtension(now.access)),
           EditorView.updateListener.of((u) => {
-            if (!u.docChanged && !u.selectionSet) return;
+            const searched = searchPlace(u.startState) !== searchPlace(u.state);
+            if (!u.docChanged && !u.selectionSet && !searched) return;
             const { commands: c, onChange: report } = latest.current;
             c.changed(u.view, u.docChanged);
             if (u.docChanged) report(u.state.doc.toString());

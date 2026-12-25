@@ -55,9 +55,6 @@ vi.mock('./fs/mountFs', () => ({
 
 import App from './App';
 
-// jsdom lays nothing out; CodeMirror asks for these when it draws a focused selection.
-Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-
 const own: Mount = { id: 'own', type: 'repo', path: '/mnt/own', mode: 'rw' };
 const tree = (id = 'one', path = '/wt', mode: 'ro' | 'rw' = 'rw'): Mount => ({
   id,
