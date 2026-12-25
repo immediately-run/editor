@@ -8,6 +8,10 @@ import { accessRefusal } from './toolbar';
 export const replaceVerb = (replacement: string) =>
   replacement === '' ? { now: 'Delete', done: 'Deleted' } : { now: 'Replace', done: 'Replaced' };
 
+/** What the control for the current match is called. */
+export const replaceOneLabel = (replacement: string): string =>
+  replacement === '' ? 'Delete match' : 'Replace';
+
 export const matchCount = (count: number): string =>
   count === 1 ? '1 match' : `${count.toLocaleString()} matches`;
 

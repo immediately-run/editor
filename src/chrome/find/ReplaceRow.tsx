@@ -3,7 +3,7 @@
 
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { Undo2, X } from 'lucide-react';
-import { replacedLabel, replaceVerb, type ReplaceRefusals } from '../../core/replaceStatus';
+import { replacedLabel, replaceOneLabel, replaceVerb, type ReplaceRefusals } from '../../core/replaceStatus';
 import type { Replacer, ReplaceView } from '../../editor/search/replacer';
 import { ToolButton } from '../toolbar/ToolButton';
 import { useCompactRow } from '../toolbar/useCompactRow';
@@ -22,7 +22,6 @@ export function ReplaceRow({ replacer, view, refusals, endWord }: ReplaceRowProp
   const { replacement, focused, done } = view;
   const field = useRef<HTMLInputElement>(null);
   const all = useRef<HTMLButtonElement>(null);
-  const result = useRef<HTMLDivElement>(null);
   const compactRow = useCompactRow();
   const verb = replaceVerb(replacement).now;
 
@@ -37,18 +36,17 @@ export function ReplaceRow({ replacer, view, refusals, endWord }: ReplaceRowProp
     // This Enter ends a word. Safari sends it as key code 229.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     e.preventDefault();
-    // One press, one match, however long it is held.
     if (!e.repeat) replacer.replace();
-  };
-
-  /** The result goes away when it is used, and would take the focus with it. */
-  const leaveResult = () => {
-    if (result.current?.contains(document.activeElement)) field.current!.focus();
   };
 
   return (
     <>
-      <div className="ed-with" ref={compactRow}>
+      <div
+        className="ed-with"
+        ref={compactRow}
+        // One press, one match, however long it is held. On a button, each repeat is a click.
+        onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+      >
         <input
           ref={field}
           className="ed-find-field"
@@ -68,7 +66,7 @@ export function ReplaceRow({ replacer, view, refusals, endWord }: ReplaceRowProp
         />
         <div>
           <ToolButton
-            label={verb === 'Delete' ? 'Delete match' : 'Replace'}
+            label={replaceOneLabel(replacement)}
             shortcut="Enter"
             refusal={refusals.one}
             onPress={() => {
@@ -93,29 +91,43 @@ export function ReplaceRow({ replacer, view, refusals, endWord }: ReplaceRowProp
           </div>
         </div>
       </div>
-      {done && (
-        <div className="ed-replaced" ref={result}>
-          <span>{replacedLabel(done.receipt.inputs.replacement, done.receipt.count, done.last)}</span>
-          <ToolButton
-            icon={<Undo2 className="ed-tool-turn" size={18} aria-hidden />}
-            label="Undo"
-            onPress={() => {
-              leaveResult();
-              replacer.undo();
-            }}
-          />
-          <div data-compact="true">
-            <ToolButton
-              icon={<X size={18} aria-hidden />}
-              label="Dismiss"
-              onPress={() => {
-                leaveResult();
-                replacer.dismiss();
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {done && <Result done={done} replacer={replacer} leave={() => field.current?.focus()} />}
     </>
+  );
+}
+
+interface ResultProps {
+  done: NonNullable<ReplaceView['done']>;
+  replacer: Replacer;
+  /** Takes the focus. */
+  leave: () => void;
+}
+
+/** What the last replacement did. It goes away with the next change, from wherever that comes. */
+function Result({ done, replacer, leave }: ResultProps) {
+  const row = useRef<HTMLDivElement>(null);
+  const leaving = useRef(leave);
+
+  useLayoutEffect(() => {
+    const element = row.current!;
+    const go = leaving.current;
+    // Before the element goes away, which would take the focus with it.
+    return () => {
+      if (element.contains(document.activeElement)) go();
+    };
+  }, []);
+
+  return (
+    <div className="ed-replaced" ref={row}>
+      <span>{replacedLabel(done.receipt.inputs.replacement, done.receipt.count, done.last)}</span>
+      <ToolButton
+        icon={<Undo2 className="ed-tool-turn" size={18} aria-hidden />}
+        label="Undo"
+        onPress={replacer.undo}
+      />
+      <div data-compact="true">
+        <ToolButton icon={<X size={18} aria-hidden />} label="Dismiss" onPress={replacer.dismiss} />
+      </div>
+    </div>
   );
 }

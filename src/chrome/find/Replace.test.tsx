@@ -10,7 +10,7 @@ vi.mock('@immediately-run/sdk', async () => (await import('../../test/fakeHost')
 vi.mock('../../fs/mountFs', async () => (await import('../../test/fakeHost')).mountFs);
 
 import { host, mountAs, resetHost } from '../../test/fakeHost';
-import { bar, button, changeOutside, count, field, key, open, press, said, type, wait, type Editor } from '../../test/findApp';
+import { bar, button, changeOutside, count, field, key, open, press, said, selected, type, wait, type Editor } from '../../test/findApp';
 
 const LOCALE = '{"Save":"Save","hint":"Save {name}"}';
 
@@ -106,6 +106,9 @@ describe('a translation file', () => {
     expect(result()).toBe('Replaced 3 matches.');
     expect(said()).toBe('Replaced 3 matches.');
     await wait(5000);
+    expect(count()).toBe('No matches');
+    // The new count does not cut it short.
+    expect(said()).toBe('Replaced 3 matches.');
     expect(host.calls.filter((call) => call.startsWith('write'))).toHaveLength(1);
     press('Undo');
     expect(e.text()).toBe(`${LOCALE}\n`);
@@ -138,6 +141,19 @@ describe('opening it', () => {
     expect(key(field('With'), 'f', { ctrlKey: true })).toBe(false);
     expect(field()).toHaveFocus();
     expect(field('With')).toBeInTheDocument();
+  });
+
+  it.each(['rw', 'ro'] as const)('not with Ctrl+F in Find, which selects the query (%s)', async (mode) => {
+    mountAs(mode);
+    await open();
+    press('Find');
+    await type('a');
+    act(() => button('Done').focus());
+    expect(key(button('Done'), 'f', { ctrlKey: true })).toBe(false);
+    await wait();
+    expect(field()).toHaveFocus();
+    expect(field().selectionEnd).toBe(1);
+    expect(screen.queryByRole('textbox', { name: 'With' })).toBeNull();
   });
 
   it('from Options goes to the replacement, and hiding it keeps the text', async () => {
@@ -181,6 +197,33 @@ describe('opening it', () => {
     expect(bar()).toHaveAttribute('data-side', 'find');
   });
 
+  it('Options has what a low and narrow pane has no room for', async () => {
+    const e = await open();
+    press('Find');
+    await type('a');
+    press('Options');
+    expect(document.querySelectorAll('.ed-more-stand-in')).toHaveLength(0);
+    fireEvent.click(inMenu('Options', /Show replacement/));
+    await type('b', 'With');
+    press('Options');
+    // The stylesheet shows them only in such a pane.
+    const standIns = [...document.querySelectorAll('.ed-more-stand-in')].map((entry) => entry.textContent);
+    expect(standIns).toEqual(['ReplaceEnter', 'Previous matchShift+Enter']);
+    fireEvent.click(inMenu('Options', /Previous match/));
+    await wait();
+    expect(count()).toBe('2 of 2');
+    await pick('Options', /^Replace(?! all)/);
+    expect(e.text()).toBe('a b');
+    await type('', 'With');
+    press('Options');
+    expect(inMenu('Options', /Delete match/)).toBeInTheDocument();
+  });
+
+  it('either script can be typed in both fields', async () => {
+    await replacing('a', 'b');
+    for (const name of ['Find', 'With'] as const) expect(field(name)).toHaveAttribute('dir', 'auto');
+  });
+
   it('shows the match again, since the row takes its height from the text', async () => {
     const e = await open();
     press('Find');
@@ -216,6 +259,13 @@ describe('replacing one by one', () => {
     await enter();
     for (let i = 0; i < 3; i++) await enter({ repeat: true });
     expect(e.text()).toBe('b a');
+  });
+
+  it.each(['Replace', 'Replace all…'])('nor is it more on the button %s', async (name) => {
+    await replacing('a', 'b');
+    // What a browser does with Enter on a button is a click, unless this stops it.
+    expect(key(button(name), 'Enter')).toBe(true);
+    expect(key(button(name), 'Enter', { repeat: true })).toBe(false);
   });
 
   it('Enter in an input method is not one', async () => {
@@ -323,6 +373,21 @@ describe('replacing one by one', () => {
       expect(count()).toBe('3 of 3');
     });
 
+    it.each(['a replacement', 'Undo'])('and is not taken back from there after %s', async (what) => {
+      const e = await replacing('a', 'x');
+      key(field('With'), 'Enter');
+      if (what === 'Undo') {
+        await wait();
+        press('Undo');
+      }
+      act(() => e.view.dispatch({ selection: { anchor: 5 } }));
+      const moved = vi.spyOn(e.view, 'dispatch');
+      await wait();
+      expect(count()).toBe(what === 'Undo' ? '4 matches' : '3 matches');
+      expect(moved.mock.calls.flat().filter((spec) => 'scrollIntoView' in spec || 'selection' in spec)).toEqual([]);
+      expect(e.view.state.selection.main.head).toBe(5);
+    });
+
     it('another query is a new search, not the end of this one', async () => {
       await replacing('a', 'x');
       key(field('With'), 'Enter');
@@ -330,6 +395,59 @@ describe('replacing one by one', () => {
       expect(count()).toBe('1 of 1');
       expect(result()).toBe('Replaced 1 match.');
     });
+  });
+});
+
+describe('closing Find', () => {
+  const caret = ({ view }: Editor) => [view.state.selection.main.anchor, view.state.selection.main.head];
+  const from = async (anchor: number, head: number) => {
+    const e = await open();
+    act(() => e.view.dispatch({ selection: { anchor, head } }));
+    await pick('More', /Find and replace/);
+    await type('a');
+    await type('bbb', 'With');
+    return e;
+  };
+  const done = async () => {
+    key(field('With'), 'Escape');
+    await wait();
+    expect(bar()).toBeNull();
+  };
+
+  it('puts the selection back that replacing moved, along with the edits', async () => {
+    resetHost({ '/a.md': 'a one a two' });
+    const e = await from(5, 2);
+    await enter();
+    await enter();
+    expect(e.text()).toBe('bbb one bbb two');
+    await done();
+    expect(caret(e)).toEqual([7, 4]);
+  });
+
+  it('with a match left, selects that', async () => {
+    const e = await from(3, 3);
+    await enter();
+    await done();
+    expect(selected(e)).toBe('a');
+  });
+
+  it('leaves the selection where the user has put it since', async () => {
+    resetHost({ '/a.md': 'a one' });
+    const e = await from(5, 5);
+    await enter();
+    act(() => e.view.dispatch({ selection: { anchor: 4 } }));
+    await done();
+    expect(caret(e)).toEqual([4, 4]);
+  });
+
+  it('is no step of its own to undo', async () => {
+    resetHost({ '/a.md': 'a one' });
+    const e = await from(5, 3);
+    await enter();
+    await done();
+    press('Undo');
+    expect(e.text()).toBe('a one');
+    expect(caret(e)).toEqual([5, 3]);
   });
 });
 
@@ -358,6 +476,19 @@ describe('the Undo next to the result', () => {
     expect(field('With')).toHaveFocus();
     await pick('Options', /^Undo/);
     expect(e.text()).toBe('a a');
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['it is used', async () => press('Undo')],
+    ['the text changes from outside', async () => (changeOutside('/a.md', 'a b'), await wait(5000))],
+  ])('hands on the focus when %s', async (_, change) => {
+    await replacing('a', 'b');
+    await enter();
+    act(() => button('Undo').focus());
+    await change();
+    await wait();
+    expect(result()).toBeUndefined();
+    expect(field('With')).toHaveFocus();
   });
 
   it('is what Undo in Options does as well', async () => {

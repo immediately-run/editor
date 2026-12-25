@@ -27,6 +27,8 @@ export interface MenuEntry {
   refusal?: string | null;
   /** For something that is on or off. */
   checked?: boolean;
+  /** For a control that the stylesheet hides in a small pane: shown only while it is hidden. */
+  standIn?: boolean;
   /** Runs after the menu has closed, with the focus on its button. Move it if the action has a
    *  better place for it. `document` is the one the menu was opened for. */
   run(document: DocumentIdentity): void;

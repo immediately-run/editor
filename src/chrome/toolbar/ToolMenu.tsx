@@ -42,7 +42,7 @@ export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: Tool
 
   const list = (items: MenuEntry[]) =>
     items.map((entry) => (
-      <li key={entry.label}>
+      <li key={entry.label} className={entry.standIn ? 'ed-more-stand-in' : undefined}>
         <button
           type="button"
           title={entry.refusal ?? undefined}

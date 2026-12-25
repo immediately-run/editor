@@ -8,7 +8,7 @@
 import { sameToken, type DocumentToken } from '../../core/documentIdentity';
 import { replacedLabel, replaceRefusals, type ReplaceRefusals } from '../../core/replaceStatus';
 import { accessRefusal } from '../../core/toolbar';
-import type { DocumentCommands } from '../documentCommands';
+import type { DocumentCommands, DocumentSnapshot } from '../documentCommands';
 import type { Finder, FindInputs, FindView } from './finder';
 import {
   applyReplacement,
@@ -58,7 +58,13 @@ export class Replacer {
   /** Where the search was in the text before that. */
   private before: number | null = null;
   /** Where to go once the changed text has been searched, unless the user goes on first. */
-  private then: { token: DocumentToken; inputs: FindInputs; moves: number; go(find: FindView): void } | null = null;
+  private then: {
+    token: DocumentToken;
+    selection: DocumentSnapshot['selection'];
+    inputs: FindInputs;
+    moves: number;
+    go(find: FindView): void;
+  } | null = null;
   private listeners = new Set<() => void>();
 
   constructor(commands: DocumentCommands, finder: Finder, announce: (message: string) => void) {
@@ -219,7 +225,7 @@ export class Replacer {
 
   private afterSearch({ inputs, moves }: FindView, go: (find: FindView) => void): void {
     const now = this.commands.getSnapshot();
-    this.then = now && { token: now.token, inputs, moves, go };
+    this.then = now && { token: now.token, selection: now.selection, inputs, moves, go };
   }
 
   private follow = (): void => {
@@ -233,8 +239,14 @@ export class Replacer {
     }
     const { then } = this;
     if (!then) return;
-    const { token, inputs, moves } = then;
-    if (!now || !sameToken(now.token, token) || find.inputs !== inputs || find.moves !== moves) this.then = null;
+    const { token, selection, inputs, moves } = then;
+    // A click in the text or a jump to a build error moves the selection. The search never does.
+    const stayed =
+      now !== null &&
+      sameToken(now.token, token) &&
+      now.selection.anchor === selection.anchor &&
+      now.selection.head === selection.head;
+    if (!stayed || find.inputs !== inputs || find.moves !== moves) this.then = null;
     else if (find.scan && sameToken(find.scan.request.token, token)) {
       this.then = null;
       then.go(find);

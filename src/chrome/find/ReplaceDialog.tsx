@@ -78,10 +78,10 @@ export function ReplaceDialog({ question, access, file, structured, onConfirm, o
         </dl>
         {kept > 0 && <p>{matchCount(kept)} more already {kept === 1 ? 'reads' : 'read'} like that.</p>}
       </div>
-      <p className="ed-ask-stale" role="alert">
-        {stale && staleReason(access)}
-      </p>
       <div className="ed-ask-actions">
+        <p className="ed-ask-stale" role="alert">
+          {stale && staleReason(access)}
+        </p>
         <button type="button" className="btn" ref={cancel} onClick={onClose}>
           Cancel
         </button>

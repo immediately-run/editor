@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { baseName } from '../../core/baseName';
-import { isStructured, replaceVerb } from '../../core/replaceStatus';
+import { isStructured, replaceOneLabel, replaceVerb } from '../../core/replaceStatus';
 import { accessRefusal, shortcut } from '../../core/toolbar';
 import type { Finder, FindView } from '../../editor/search/finder';
 import { Replacer, type Side } from '../../editor/search/replacer';
@@ -29,6 +29,8 @@ export interface ReplaceExtension {
   use(side: Side): void;
   /** What to show under the Find row, or `null`. Escape works there as it does in Find. */
   row: Omit<ReplaceRowProps, 'endWord'> | null;
+  /** The last change was "Replace all", and nothing else has changed since. */
+  replacedAll: boolean;
   /** Undoes the last replacement, or `null` once something else has changed. */
   undo: (() => void) | null;
   /** Entries in Options. */
@@ -59,9 +61,17 @@ export function useReplace({ commands, snapshot, path, announce, finder, find }:
     edit: replacer.edit,
     use: replacer.use,
     row: shown ? { replacer, view, refusals } : null,
+    replacedAll: view.done?.receipt.action === 'all',
     undo: view.done && replacer.undo,
     entries: shown
       ? [
+          {
+            label: replaceOneLabel(replacement),
+            shortcut: 'Enter',
+            refusal: refusals.one,
+            standIn: true,
+            run: replacer.replace,
+          },
           { label: 'Hide replacement', run: replacer.hide },
           { label: `${replaceVerb(replacement).now} all…`, refusal: refusals.all, run: replacer.ask },
         ]

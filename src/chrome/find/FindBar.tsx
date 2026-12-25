@@ -40,6 +40,7 @@ const isKey = (letter: 'f' | 'h', { key, keyCode }: KeyboardEvent) =>
 
 export function FindBar({ finder, find, document, history, replace, announce, onClose }: FindBarProps) {
   const { inputs, opened, moves } = find;
+  const { replacedAll } = replace;
   const [typed, setTyped] = useState(inputs.query);
   // The document the menu was opened for.
   const [optionsFor, setOptionsFor] = useState<DocumentIdentity | null>(null);
@@ -70,12 +71,15 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     const timer = setTimeout(() => {
       // An edit of the text that leaves the count as it was is no news.
       const news = [spoken, inputs, moves];
+      const [, lastInputs, lastMoves] = said.current;
       if (news.every((part, i) => part === said.current[i])) return;
       said.current = news;
+      // How many it replaced is the news, not how many that leaves.
+      if (replacedAll && inputs === lastInputs && moves === lastMoves) return;
       announce(spoken);
     }, SPEAK_MS);
     return () => clearTimeout(timer);
-  }, [spoken, inputs, moves, announce]);
+  }, [spoken, inputs, moves, replacedAll, announce]);
 
   /** A phone's keyboard keeps the word being typed open, and only leaving the field ends it. */
   const endWord = () => {
@@ -98,9 +102,11 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const command = (APPLE ? e.metaKey : e.ctrlKey) && !e.shiftKey;
     const replaceKey = command && (APPLE ? isKey('f', e) && e.altKey : isKey('h', e) && !e.altKey);
+    const findKey = command && !e.altKey && isKey('f', e);
     if (e.key === 'Escape') onClose(false);
     else if (replaceKey) replace.open();
-    else if (command && !e.altKey && isKey('f', e)) replace.edit('find');
+    else if (findKey && replace.side) replace.edit('find');
+    else if (findKey) finder.open();
     else if (e.key === 'Enter' && e.target === field.current) move(e.shiftKey ? 'previous' : 'next');
     else return;
     e.preventDefault();
@@ -204,6 +210,17 @@ export function FindBar({ finder, find, document, history, replace, announce, on
           anchor={options}
           entries={[
             ...replace.entries,
+            ...(replace.side
+              ? [
+                  {
+                    label: 'Previous match',
+                    shortcut: 'Shift+Enter',
+                    refusal,
+                    standIn: true,
+                    run: () => move('previous'),
+                  },
+                ]
+              : []),
             {
               label: 'Match case',
               checked: inputs.matchCase,
