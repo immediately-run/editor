@@ -26,6 +26,16 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
   observes a write (host `recompileMode:'immediate'`), so there is no `recompileDelay`
   to match. A pending write is **flushed before teardown** (branch-switch remount /
   grant revocation) so the user's last edit is never silently dropped (spec §12.5).
+- **A save has an outcome.** `useFileBuffer().save()` writes the text as it is now and
+  resolves to `saved`, `stale` (edited or switched away from meanwhile), `failed` or
+  `timed-out`. `flush()` only starts the write. Writes to one file run one after the
+  other (`src/core/writeQueue.ts`), and a result counts only for the document it was
+  written from. `snapshot()` gives the current text and the bytes a save would write,
+  without writing.
+- **The file keeps its format.** The editor shows text with `\n` and no byte order mark.
+  Saving puts back the mark and the file's line endings, line by line where a file mixes
+  them (`src/core/textFormat.ts`). Bytes that are not UTF-8 are not opened, and text that
+  cannot be written back safely is not saved. Both say why.
 - **The §6 conflict surface.** An external write to a file with unsaved edits does
   **not** modify the buffer — it raises a **blocking** conflict (*keep mine* / *take
   theirs* / *show diff*) and **blocks save** until resolved. The user's keystrokes are
@@ -80,8 +90,12 @@ not on `main` yet and have documented stand-ins here:
 
 The decision logic is pure and unit-tested (`src/core/*.test.ts`): the conflict state
 machine, the readiness race, diagnostics mapping, the debounce flush/cancel, language
-selection, and the working-tree resolver. The React surface has jsdom smoke tests
+selection, the working-tree resolver, and the naming and states of "Duplicate file…"
+(`copyName.ts`, `duplicate.ts`). The React surface has jsdom smoke tests
 (`src/App.test.tsx`).
+
+`src/chrome/duplicate/DuplicateDialog.tsx` is not connected to the app yet (IR-236). It
+gets its host as a `CopyPort`; `src/test/fakeCopyHost.ts` is one to test against.
 
 ```sh
 npm install
