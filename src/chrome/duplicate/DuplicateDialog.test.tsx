@@ -195,6 +195,22 @@ describe('creating', () => {
     expect(second.operationId).not.toBe(first.operationId);
   });
 
+  it('keeps the focus when the offered name is taken with the keyboard', async () => {
+    const { host, user } = setup(fakeCopyHost('en.json', 'fr.json'));
+    await typeName(user, 'fr.json{Enter}');
+    await user.keyboard('{Tab}');
+    expect(button('Use “fr copy.json”')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(field()).toHaveValue('fr copy.json');
+    expect(field()).toHaveFocus();
+    expect(host.created).toHaveLength(1);
+    // Enter still held down, now in the field: the browser would send the form.
+    expect(fireEvent.keyDown(field(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: 'x', repeat: true })).toBe(true);
+    await user.keyboard('{Enter}');
+    expect(host.created).toMatchObject([{ name: 'fr.json' }, { name: 'fr copy.json' }]);
+  });
+
   it.each([
     [{ reason: 'limit', limit: '5 MB' } as const, 'The file is too large to copy. The limit is 5 MB.'],
     [{ reason: 'failed', message: 'The disk is full.' } as const, 'The copy could not be saved. The disk is full.'],

@@ -150,7 +150,13 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
   };
 
   return (
-    <form onSubmit={submit} aria-busy={creating}>
+    <form
+      onSubmit={submit}
+      aria-busy={creating}
+      // Enter held down on a button below that hands the focus to the field must not go on to
+      // send the form.
+      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+    >
       <label htmlFor={fieldId}>Name of the copy</label>
       <input
         id={fieldId}
@@ -171,7 +177,15 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
         {problem}
       </p>
       {suggestion && (
-        <button type="button" className="btn dup-wide" onClick={() => flow.rename(suggestion)}>
+        <button
+          type="button"
+          className="btn dup-wide"
+          onClick={() => {
+            flow.rename(suggestion);
+            // This button goes away, and would take the focus with it.
+            field.current?.focus();
+          }}
+        >
           Use “{suggestion}”
         </button>
       )}
