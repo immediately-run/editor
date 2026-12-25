@@ -67,17 +67,24 @@
     min-width: 0;
   }
 }
-/* Then Enter replaces, and Options has both buttons. The menu is not in the bar, so this asks
-   for the width of the page, which the bar fills. */
-.ed-more-stand-in {
+/* Options has the buttons that the bar has no room for: "low" is a low pane, "small" one that is
+   narrow as well. The menu is not in the bar, so this asks for the width of the page, which the
+   bar fills. */
+.ed-more-low,
+.ed-more-small {
   display: none;
+}
+@media (max-height: 260px) {
+  .ed-more-low {
+    display: list-item;
+  }
 }
 @media (max-width: 479px) and (max-height: 260px) {
   .ed-find[data-side='with'] > .ed-with > div,
   .ed-find[data-side] .ed-find-previous {
     display: none;
   }
-  .ed-more-stand-in {
+  .ed-more-small {
     display: list-item;
   }
 }

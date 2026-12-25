@@ -202,13 +202,19 @@ describe('opening it', () => {
     press('Find');
     await type('a');
     press('Options');
-    expect(document.querySelectorAll('.ed-more-stand-in')).toHaveLength(0);
+    const standIns = (pane: string) =>
+      [...document.querySelectorAll(`.ed-more-${pane}`)].map((entry) => entry.textContent);
+    expect([standIns('low'), standIns('small')]).toEqual([[], []]);
     fireEvent.click(inMenu('Options', /Show replacement/));
     await type('b', 'With');
     press('Options');
     // The stylesheet shows them only in such a pane.
-    const standIns = [...document.querySelectorAll('.ed-more-stand-in')].map((entry) => entry.textContent);
-    expect(standIns).toEqual(['ReplaceEnter', 'Previous matchShift+Enter']);
+    expect([standIns('low'), standIns('small')]).toEqual([[], ['ReplaceEnter', 'Previous matchShift+Enter']]);
+    press('Close');
+    act(() => field().focus());
+    press('Options');
+    // A low pane has no row for replacing while the query is in use, however wide it is.
+    expect([standIns('low'), standIns('small')]).toEqual([['ReplaceEnter'], ['Previous matchShift+Enter']]);
     fireEvent.click(inMenu('Options', /Previous match/));
     await wait();
     expect(count()).toBe('2 of 2');
@@ -217,6 +223,39 @@ describe('opening it', () => {
     await type('', 'With');
     press('Options');
     expect(inMenu('Options', /Delete match/)).toBeInTheDocument();
+  });
+
+  it('Ctrl+F in the text goes to the query, also from a low pane that shows With', async () => {
+    const e = await replacing('a', 'b');
+    act(() => field('With').focus());
+    act(() => e.view.focus());
+    // A field that such a pane hides can't take the focus.
+    const query = field();
+    const focus = query.focus.bind(query);
+    vi.spyOn(query, 'focus').mockImplementation(() => void (bar()!.dataset.side === 'find' && focus()));
+    key(e.view.contentDOM, 'f', { ctrlKey: true });
+    expect(query).toHaveFocus();
+    act(() => field('With').focus());
+    await enter();
+    expect(bar()).toHaveAttribute('data-side', 'with');
+  });
+
+  it.each<['Find' | 'With', string]>([
+    ['Find', 'Replace'],
+    ['With', 'Replace'],
+    ['With', 'Previous match'],
+  ])('a pane that gets low gives the focus to %s when it hides %s', async (side, hidden) => {
+    await replacing('a', 'b');
+    act(() => field(side).focus());
+    const boxes = vi.spyOn(button(hidden), 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    act(() => button(hidden).focus());
+    act(() => button(hidden).blur());
+    expect(document.body).toHaveFocus();
+    // The browser does this as well when the stylesheet hides the button.
+    act(() => button(hidden).focus());
+    boxes.mockReturnValue([] as unknown as DOMRectList);
+    act(() => button(hidden).blur());
+    expect(field(side)).toHaveFocus();
   });
 
   it('either script can be typed in both fields', async () => {
@@ -247,7 +286,13 @@ describe('replacing one by one', () => {
     expect(e.text()).toBe('aa aa');
     expect(count()).toBe('4 matches');
     expect(result()).toBe('Replaced 1 match. No more to replace.');
+    // The count that this leaves is not read out over it. A later one is.
+    await wait(1000);
     expect(said()).toBe('Replaced 1 match. No more to replace.');
+    press('Next match');
+    await wait(1000);
+    expect(said()).toBe('Back at the top: 1 of 4');
+    act(() => e.view.dispatch({ selection: { anchor: 0 } }));
     await enter();
     expect(e.text()).toBe('aa aa');
     expect(said()).toBe('Go to a match first');
@@ -266,6 +311,20 @@ describe('replacing one by one', () => {
     // What a browser does with Enter on a button is a click, unless this stops it.
     expect(key(button(name), 'Enter')).toBe(true);
     expect(key(button(name), 'Enter', { repeat: true })).toBe(false);
+  });
+
+  it('nor is it one in Options, which can open under the pointer and has the focus', async () => {
+    const e = await replacing('a', 'b');
+    press('Options');
+    const entry = inMenu('Options', /^Replace(?! all)/);
+    expect(fireEvent.keyDown(entry, { key: 'Enter', repeat: true })).toBe(false);
+    fireEvent.click(entry, { detail: 2 });
+    await wait();
+    expect(e.text()).toBe('a a');
+    expect(fireEvent.keyDown(entry, { key: 'Enter' })).toBe(true);
+    fireEvent.click(entry, { detail: 1 });
+    await wait();
+    expect(e.text()).toBe('b a');
   });
 
   it('Enter in an input method is not one', async () => {
@@ -395,6 +454,16 @@ describe('replacing one by one', () => {
       expect(count()).toBe('1 of 1');
       expect(result()).toBe('Replaced 1 match.');
     });
+
+    it('and its count is read out, also after the last match was replaced', async () => {
+      resetHost({ '/a.md': 'a' });
+      await replacing('a', 'x');
+      await enter();
+      expect(said()).toBe('Replaced 1 match. No more to replace.');
+      await type('x');
+      await wait(1000);
+      expect(said()).toBe('1 of 1');
+    });
   });
 });
 
@@ -414,14 +483,68 @@ describe('closing Find', () => {
     expect(bar()).toBeNull();
   };
 
+  /** What the view scrolls to while `run` runs: a position, or `back` to where it was. */
+  const scrolls = async ({ view }: Editor, run: () => Promise<void>) => {
+    const dispatched = vi.spyOn(view, 'dispatch');
+    await run();
+    const effects = dispatched.mock.calls.flat().flatMap((spec) => ('effects' in spec ? spec.effects! : []));
+    type Scroll = { value?: { range?: { head: number }; isSnapshot?: boolean } };
+    return (effects as Scroll[]).flatMap(({ value }) =>
+      value?.range ? [value.isSnapshot ? 'back' : value.range.head] : [],
+    );
+  };
+
   it('puts the selection back that replacing moved, along with the edits', async () => {
     resetHost({ '/a.md': 'a one a two' });
     const e = await from(5, 2);
     await enter();
     await enter();
     expect(e.text()).toBe('bbb one bbb two');
-    await done();
+    expect(await scrolls(e, done)).toEqual(['back']);
     expect(caret(e)).toEqual([7, 4]);
+  });
+
+  it.each<[string, (e: Editor) => Promise<void>, string]>([
+    ['Undo', async () => press('Undo'), 'a one a'],
+    ['Replace all', async () => (press('Replace all…'), fireEvent.click(answer(/^Replace/)), undefined), 'bbb one bbb'],
+    [
+      'a change by somebody else in the editor',
+      async (e) => act(() => e.view.dispatch({ changes: { from: 0, insert: '- ' } })),
+      '- a one bbb',
+    ],
+  ])('also after %s', async (_, change, text) => {
+    resetHost({ '/a.md': 'a one a' });
+    const e = await from(5, 2);
+    await enter();
+    await change(e);
+    await wait();
+    expect(e.text()).toBe(text);
+    // Without a match, closing puts it back.
+    await type('zzz');
+    await done();
+    expect(selected(e)).toBe('one');
+  });
+
+  it('scrolls to that selection if it no longer knows where the text was', async () => {
+    resetHost({ '/a.md': 'a one' });
+    const e = await from(0, 0);
+    act(() => e.view.dispatch({ selection: { anchor: 4 } }));
+    press('Next match');
+    await enter();
+    expect(await scrolls(e, done)).toEqual([6]);
+    expect(caret(e)).toEqual([6, 6]);
+  });
+
+  it('after a reload, which loses the selection, stays where the last match was', async () => {
+    resetHost({ '/a.md': 'one a one' });
+    const e = await from(2, 2);
+    changeOutside('/a.md', 'two a one');
+    await wait(5000);
+    press('Next match');
+    await enter();
+    expect(e.text()).toBe('two bbb one');
+    await done();
+    expect(caret(e)).toEqual([7, 7]);
   });
 
   it('with a match left, selects that', async () => {

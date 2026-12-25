@@ -42,13 +42,15 @@ export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: Tool
 
   const list = (items: MenuEntry[]) =>
     items.map((entry) => (
-      <li key={entry.label} className={entry.standIn ? 'ed-more-stand-in' : undefined}>
+      <li key={entry.label} className={entry.standIn && `ed-more-${entry.standIn}`}>
         <button
           type="button"
           title={entry.refusal ?? undefined}
           aria-disabled={entry.refusal ? true : undefined}
           aria-pressed={entry.checked}
-          onClick={() => {
+          onClick={(e) => {
+            // The second click of a double click on the button that opened this.
+            if (e.detail > 1) return;
             dialog.current?.close();
             onPick(entry);
           }}
@@ -65,6 +67,8 @@ export function ToolMenu({ label, anchor, entries, file, onPick, onClose }: Tool
       ref={dialog}
       className="ed-more"
       aria-label={label}
+      // Nor is it answered by the Enter that opened it, while that is held.
+      onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
       onClose={() => !dialog.current?.open && onClose()}
       // The content covers the dialog, so this is a click beside it.
       onClick={(e) => e.target === e.currentTarget && onClose()}

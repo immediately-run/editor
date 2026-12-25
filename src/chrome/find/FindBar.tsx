@@ -1,7 +1,7 @@
 // The Find bar (EDITOR_TEXT_EDITING_SPEC §§3–4). The focus stays in the field while the text
 // scrolls behind it. Everything it does goes through the `Finder`.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Ellipsis, KeyboardOff, X } from 'lucide-react';
 import type { DocumentIdentity } from '../../core/documentIdentity';
 import { findLabel, findSpoken, moveRefusal } from '../../core/findStatus';
@@ -40,7 +40,7 @@ const isKey = (letter: 'f' | 'h', { key, keyCode }: KeyboardEvent) =>
 
 export function FindBar({ finder, find, document, history, replace, announce, onClose }: FindBarProps) {
   const { inputs, opened, moves } = find;
-  const { replacedAll } = replace;
+  const { finished, side } = replace;
   const [typed, setTyped] = useState(inputs.query);
   // The document the menu was opened for.
   const [optionsFor, setOptionsFor] = useState<DocumentIdentity | null>(null);
@@ -71,15 +71,14 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     const timer = setTimeout(() => {
       // An edit of the text that leaves the count as it was is no news.
       const news = [spoken, inputs, moves];
-      const [, lastInputs, lastMoves] = said.current;
       if (news.every((part, i) => part === said.current[i])) return;
       said.current = news;
       // How many it replaced is the news, not how many that leaves.
-      if (replacedAll && inputs === lastInputs && moves === lastMoves) return;
+      if (finished) return;
       announce(spoken);
     }, SPEAK_MS);
     return () => clearTimeout(timer);
-  }, [spoken, inputs, moves, replacedAll, announce]);
+  }, [spoken, inputs, moves, finished, announce]);
 
   /** A phone's keyboard keeps the word being typed open, and only leaving the field ends it. */
   const endWord = () => {
@@ -112,6 +111,12 @@ export function FindBar({ finder, find, document, history, replace, announce, on
     e.preventDefault();
   };
 
+  /** A pane that changes its size hides some buttons, and the browser then takes the focus off
+   *  them. Without it, Escape would not close Find any more. */
+  const onBlur = ({ target, relatedTarget }: FocusEvent) => {
+    if (side && !relatedTarget && target.getClientRects().length === 0) replace.edit(side);
+  };
+
   const arrow = (direction: Direction) => {
     const Icon = direction === 'next' ? ArrowDown : ArrowUp;
     return (
@@ -134,6 +139,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
         aria-label="Find in file"
         data-side={replace.side}
         onKeyDown={onKeyDown}
+        onBlur={onBlur}
         onPointerDown={(e) => {
           byTouch.current = e.pointerType !== 'mouse';
         }}
@@ -216,7 +222,7 @@ export function FindBar({ finder, find, document, history, replace, announce, on
                     label: 'Previous match',
                     shortcut: 'Shift+Enter',
                     refusal,
-                    standIn: true,
+                    standIn: 'small' as const,
                     run: () => move('previous'),
                   },
                 ]

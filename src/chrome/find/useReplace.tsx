@@ -29,8 +29,8 @@ export interface ReplaceExtension {
   use(side: Side): void;
   /** What to show under the Find row, or `null`. Escape works there as it does in Find. */
   row: Omit<ReplaceRowProps, 'endWord'> | null;
-  /** The last change was "Replace all", and nothing else has changed since. */
-  replacedAll: boolean;
+  /** The last change left no match to go to, and the user has not looked for one since. */
+  finished: boolean;
   /** Undoes the last replacement, or `null` once something else has changed. */
   undo: (() => void) | null;
   /** Entries in Options. */
@@ -48,6 +48,8 @@ export function useReplace({ commands, snapshot, path, announce, finder, find }:
   const access = snapshot?.access ?? 'unavailable';
   const locked = accessRefusal('replace', access);
   const refusals = replacer.refusals();
+  const { done } = view;
+  const finished = done !== null && (done.last || done.receipt.action === 'all');
 
   return {
     opener: {
@@ -61,15 +63,15 @@ export function useReplace({ commands, snapshot, path, announce, finder, find }:
     edit: replacer.edit,
     use: replacer.use,
     row: shown ? { replacer, view, refusals } : null,
-    replacedAll: view.done?.receipt.action === 'all',
-    undo: view.done && replacer.undo,
+    finished: finished && find?.inputs === done.find.inputs && find.moves === done.find.moves,
+    undo: done && replacer.undo,
     entries: shown
       ? [
           {
             label: replaceOneLabel(replacement),
             shortcut: 'Enter',
             refusal: refusals.one,
-            standIn: true,
+            standIn: side === 'find' ? 'low' : 'small',
             run: replacer.replace,
           },
           { label: 'Hide replacement', run: replacer.hide },

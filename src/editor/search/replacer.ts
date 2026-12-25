@@ -31,8 +31,9 @@ export interface ReplaceView {
   side: Side;
   /** Counts the times that With was given the focus. */
   focused: number;
-  /** What was done, for as long as it can be undone from here. */
-  done: { receipt: ReplacementReceipt; last: boolean } | null;
+  /** What was done, for as long as it can be undone from here. `last`: there is no other match
+   *  to go to. `find` is what the user had looked for until then. */
+  done: { receipt: ReplacementReceipt; last: boolean; find: FindView } | null;
   /** "Replace all" waits for an answer. */
   asking: Question | null;
 }
@@ -53,6 +54,8 @@ export class Replacer {
   private readonly finder: Finder;
   private readonly announce: (message: string) => void;
   private view = CLOSED;
+  /** How often Find had been asked for, see `FindView`. */
+  private opened = 0;
   /** The last replacement, also when its message is gone. */
   private receipt: ReplacementReceipt | null = null;
   /** Where the search was in the text before that. */
@@ -208,7 +211,7 @@ export class Replacer {
     }
     this.receipt = receipt;
     this.before = before;
-    this.set({ done: { receipt, last: false } });
+    this.set({ done: { receipt, last: false, find } });
     this.announce(replacedLabel(replacement, receipt.count, false));
     if (receipt.action === 'all') return true;
     this.afterSearch(find, ({ scan }) => {
@@ -217,7 +220,7 @@ export class Replacer {
       const next = nextToReplace(scan, receipt);
       this.finder.show(next, receipt.end);
       if (next !== null) return;
-      this.set({ done: { receipt, last: true } });
+      this.set({ done: { receipt, last: true, find } });
       this.announce(replacedLabel(replacement, receipt.count, true));
     });
     return true;
@@ -232,7 +235,10 @@ export class Replacer {
     const now = this.commands.getSnapshot();
     const find = this.finder.getView();
     if (!find) return this.reset();
-    const { done, asking } = this.view;
+    const { shown, side, done, asking } = this.view;
+    // The query is wanted, which a low pane hides while With is in use.
+    if (find.opened !== this.opened && shown && side === 'with') this.set({ side: 'find' });
+    this.opened = find.opened;
     if (done && !canUndoReplacement(this.commands, done.receipt)) this.set({ done: null });
     if (asking && !asking.stale && !(now && sameToken(now.token, asking.preview.token))) {
       this.set({ asking: { ...asking, stale: true } });
