@@ -74,7 +74,7 @@ export function useDuplicate(source: CopySource, siblings: readonly string[], po
     const name = enteredName(text);
     if (nameProblem(name) !== null || reviewed !== source.token) return;
     const operationId = crypto.randomUUID();
-    if (!dispatch({ type: 'submit', operationId, path: siblingPath(source.path, name) })) return;
+    if (!dispatch({ type: 'submit', operationId, from: source.path, path: siblingPath(source.path, name) })) return;
     settle(
       operationId,
       () => port.create({ operationId, name, sourceToken: source.token }),
@@ -98,7 +98,7 @@ export function useDuplicate(source: CopySource, siblings: readonly string[], po
       return answer;
     }).catch((): OpenResult => {
       abort.abort();
-      return { status: 'failed' };
+      return { status: 'unknown' };
     });
     dispatch({ type: 'open-answer', result });
   };

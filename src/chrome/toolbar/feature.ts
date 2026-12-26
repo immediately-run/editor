@@ -3,6 +3,7 @@
 // shows nothing at all: a feature stays hidden until it works.
 
 import type { ReactNode } from 'react';
+import type { OpenFile } from '../duplicate/copyPort';
 import type { DocumentIdentity } from '../../core/documentIdentity';
 import type { DocumentCommands, DocumentSnapshot } from '../../editor/documentCommands';
 
@@ -11,6 +12,8 @@ export interface ToolbarHost {
   /** The document as of this render, or null while there is none to act on. */
   snapshot: DocumentSnapshot | null;
   path: string;
+  /** The file behind the text: its bytes as they are now, and a way to save them. */
+  file: OpenFile;
   /** Has a screen reader say `message`, without moving the focus. */
   announce(message: string): void;
   /** Undo and Redo, for a menu of a bar that takes the place of their buttons. */

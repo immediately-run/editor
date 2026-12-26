@@ -9,7 +9,7 @@
 // `getAppMountPath()` (the repo's own mount, dual-mounted at `/app`).
 
 import { getMounts, getAppMountPath, type SandboxMount } from '@immediately-run/sdk';
-import { readFileText, readFileBytes, writeFileText, exists, fsAvailable } from './mountFs';
+import { readFileText, readFileBytes, writeFileText, exists, listNames, fsAvailable } from './mountFs';
 
 /** Join a mount root with a repo-relative path, collapsing the slash seam. */
 export function joinMount(root: string, repoRelative: string): string {
@@ -147,6 +147,12 @@ export class WorkingTree {
 
   exists(repoRelative: string): Promise<boolean> {
     return exists(this.abs(repoRelative));
+  }
+
+  /** The names in the folder of a file, as far as they can be had. */
+  async siblings(repoRelative: string): Promise<string[]> {
+    const file = this.abs(repoRelative);
+    return listNames(file.slice(0, file.lastIndexOf('/')) || '/').catch(() => []);
   }
 
   /** Has the port arrived (is the sandbox fs reachable)? Drives §12.7 readiness. */

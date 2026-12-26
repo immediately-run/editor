@@ -49,6 +49,8 @@ export default function App() {
     setText,
     resolveKeepMine,
     resolveTakeTheirs,
+    save,
+    snapshot,
   } = useFileBuffer(activeFile);
 
   // How the controls around the text act on it: always on a named document, so that
@@ -136,7 +138,7 @@ export default function App() {
         </div>
       )}
       {!imageActive && phase === "ready" && buffer && !buffer.vanished && (
-        <EditorToolbar commands={commands} path={buffer.path} notice={notice} />
+        <EditorToolbar commands={commands} path={buffer.path} file={{ snapshot, save }} notice={notice} />
       )}
 
       <div className="ed-body">

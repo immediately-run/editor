@@ -37,7 +37,8 @@ const refusalText = ({ reason, message, limit }: Refusal): string =>
 const NOT_OPENED: Record<Exclude<OpenResult['status'], 'opened'>, string> = {
   'source-changed': 'The original changed while it was being saved. You can open the copy again.',
   'target-changed': 'The copy was changed or removed in the meantime, so it was not opened.',
-  failed: 'The copy was not opened. You are still in the original.',
+  failed: 'The copy was not opened.',
+  unknown: 'There was no answer. The editor may still switch to the copy.',
 };
 
 export function DuplicateDialog({ source, siblings = [], port, onClose }: DuplicateDialogProps) {
@@ -50,6 +51,9 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
 
   // Never to a button: the second Enter of a double press would act on it.
   const { at } = step;
+  // Until the host answers there is nothing to cancel, and the open file must stay as it is.
+  // The wait has an end.
+  const busy = at === 'creating' || (step.at === 'created' && step.opening);
   useEffect(() => {
     if (at === 'unknown' || at === 'created') heading.current?.focus();
   }, [at]);
@@ -63,11 +67,10 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
       {...modal}
       className="dup"
       aria-labelledby={titleId}
-      // Between sending and an answer there is nothing to cancel. The wait has an end.
-      onCancel={(e) => at === 'creating' && e.preventDefault()}
+      onCancel={(e) => busy && e.preventDefault()}
       onClose={() => {
         // Chromium closes it all the same when Escape is pressed often enough.
-        if (at === 'creating' && !dialog.current?.open) dialog.current?.showModal();
+        if (busy && !dialog.current?.open) dialog.current?.showModal();
         else modal.onClose();
       }}
     >
@@ -92,7 +95,7 @@ export function DuplicateDialog({ source, siblings = [], port, onClose }: Duplic
           </div>
         </>
       )}
-      {step.at === 'created' && <Created step={step} source={source} onOpen={flow.open} onClose={onClose} />}
+      {step.at === 'created' && <Created step={step} from={flow.state.from} source={source} onOpen={flow.open} onClose={onClose} />}
     </dialog>
   );
 }
@@ -228,26 +231,36 @@ function NameForm({ source, flow, onCancel }: NameFormProps) {
 
 interface CreatedProps {
   step: Extract<DuplicateStep, { at: 'created' }>;
+  /** The file that was copied. */
+  from: string | null;
   source: CopySource;
   onOpen: () => void;
   onClose: () => void;
 }
 
-function Created({ step: { opening, notOpened }, source, onOpen, onClose }: CreatedProps) {
+function Created({ step: { opening, notOpened }, from, source, onOpen, onClose }: CreatedProps) {
+  // Also for a moment when the copy opens: the editor hears of its new file first.
+  const elsewhere = !opening && source.path !== from;
   const message = notOpened?.status === 'failed' ? notOpened.message : undefined;
   return (
     <>
       <p>
-        You are still editing <Path>{baseName(source.path)}</Path>.
+        {elsewhere ? (
+          'Another file is open now. You can open the copy from Files.'
+        ) : (
+          <>
+            You are still editing <Path>{baseName(from ?? source.path)}</Path>.
+          </>
+        )}
       </p>
       <p className="dup-problem" role="alert">
-        {notOpened && [NOT_OPENED[notOpened.status] ?? NOT_OPENED.failed, message].filter(Boolean).join(' ')}
+        {!elsewhere && notOpened && [NOT_OPENED[notOpened.status] ?? NOT_OPENED.failed, message].filter(Boolean).join(' ')}
       </p>
       <div className="dup-actions" aria-busy={opening}>
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" aria-disabled={opening} onClick={() => !opening && onClose()}>
           Close
         </button>
-        {notOpened?.status !== 'target-changed' && (
+        {!elsewhere && notOpened?.status !== 'target-changed' && (
           <button
             type="button"
             className="btn primary"

@@ -52,6 +52,11 @@ export async function writeFileText(absPath: string, text: string): Promise<void
   await port().writeFile(absPath, encodeRaw(text));
 }
 
+/** The names of the files and folders in a folder of the working tree. */
+export async function listNames(absPath: string): Promise<string[]> {
+  return port().readdir(absPath);
+}
+
 /** Does `absPath` exist? Used to detect the active-file-vanished case (§12.4) without
  *  throwing. */
 export async function exists(absPath: string): Promise<boolean> {
