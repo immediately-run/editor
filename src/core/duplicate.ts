@@ -52,7 +52,9 @@ export type OpenResult =
   | { status: 'source-changed' }
   /** The copy is no longer there, or another file has its path. */
   | { status: 'target-changed' }
-  | { status: 'failed'; message?: string };
+  | { status: 'failed'; message?: string }
+  /** The host did not answer. It may have switched to the copy, or may still do so. */
+  | { status: 'unknown' };
 
 export interface OpenRequest {
   copy: CreatedCopy;
@@ -85,13 +87,16 @@ export interface DuplicateState {
   reviewed: string | null;
   /** Names known to be in the folder. For suggestions only: the host decides. */
   taken: readonly string[];
+  /** The path of the file that the last request was to copy. The host opens a copy only from
+   *  there. */
+  from: string | null;
   step: DuplicateStep;
 }
 
 export type DuplicateAction =
   | { type: 'name'; name: string }
   | { type: 'reviewed'; token: string }
-  | { type: 'submit'; operationId: string; path: string }
+  | { type: 'submit'; operationId: string; from: string; path: string }
   | { type: 'answer'; operationId: string; result: CreateResult }
   /** No answer to the request, in time or at all. */
   | { type: 'lost'; operationId: string }
@@ -103,7 +108,8 @@ export type DuplicateAction =
 
 export function startDuplicate(source: CopySource, name: string, siblings: readonly string[]): DuplicateState {
   const taken = [...siblings, name];
-  return { name: suggestCopyName(name, taken), reviewed: source.token, taken, step: { at: 'naming', refusal: null } };
+  const step: DuplicateStep = { at: 'naming', refusal: null };
+  return { name: suggestCopyName(name, taken), reviewed: source.token, taken, from: null, step };
 }
 
 /** The operation whose fate is open, or null. */
@@ -121,7 +127,7 @@ export function duplicateReducer(state: DuplicateState, action: DuplicateAction)
       return step.at === 'naming' ? { ...state, reviewed: action.token, step: { at: 'naming', refusal: null } } : state;
     case 'submit':
       return step.at === 'naming'
-        ? to({ at: 'creating', operationId: action.operationId, path: action.path })
+        ? { ...state, from: action.from, step: { at: 'creating', operationId: action.operationId, path: action.path } }
         : state;
     case 'answer':
       return pending(step) === action.operationId ? answered(state, action.operationId, action.result) : state;

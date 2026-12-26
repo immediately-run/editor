@@ -350,18 +350,45 @@ describe('opening the copy', () => {
 
   it('names the file the user was told they are leaving, with its later edits', async () => {
     const { user, change, host } = await createdCopy();
-    change({ path: '/other/b.md', token: 't9' });
-    expect(screen.getByText(/You are still editing/)).toHaveTextContent('b.md');
+    change({ ...source, token: 't9' });
     await user.click(button('Open copy'));
     expect(host.toOpen).toEqual([
       { copy: expect.objectContaining({ path: '/locales/en copy.json' }), sourceToken: 't9' },
     ]);
   });
 
+  it('is not offered while another file is open, from which the host opens nothing', async () => {
+    const { change } = await createdCopy();
+    change({ path: '/other/b.md', token: 't9' });
+    expect(screen.getByText(/^Another file is open now/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open copy' })).toBeNull();
+    change(source);
+    expect(screen.getByText(/You are still editing/)).toHaveTextContent('en.json');
+    expect(button('Open copy')).toBeVisible();
+  });
+
+  it('says nothing of another file while the host switches, and cannot be closed then', async () => {
+    const { host, user, change, onClose } = await createdCopy();
+    let go!: () => void;
+    host.next.wait = new Promise((resolve) => (go = resolve));
+    await user.click(button('Open copy'));
+    await user.click(button('Close'));
+    expect(fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))).toBe(false);
+    act(() => screen.getByRole<HTMLDialogElement>('dialog').close()); // in spite of that
+    await settle();
+    expect(screen.getByRole('dialog')).toHaveAttribute('open');
+    expect(onClose).not.toHaveBeenCalled();
+    change({ path: '/locales/en copy.json', token: 't2' });
+    expect(screen.queryByText(/^Another file/)).toBeNull();
+    go();
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
-    ['its own words', { status: 'failed', message: 'The disk is full.' }, 'The copy was not opened. You are still in the original. The disk is full.'],
-    ['nothing', undefined, 'The copy was not opened. You are still in the original.'],
-    ['an answer that is not known here', { status: 'busy' }, 'The copy was not opened. You are still in the original.'],
+    ['its own words', { status: 'failed', message: 'The disk is full.' }, 'The copy was not opened. The disk is full.'],
+    ['nothing', undefined, 'There was no answer. The editor may still switch to the copy.'],
+    ['an answer that is not known here', { status: 'busy' }, 'The copy was not opened.'],
   ])('says so when it fails with %s', async (_, answer, words) => {
     const { host, user, onClose } = await createdCopy();
     const open = vi.spyOn(host.port, 'open').mockResolvedValue(answer as OpenResult);

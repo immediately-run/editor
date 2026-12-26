@@ -55,6 +55,12 @@ hosts `SandpackProvider`; it edits a kernel-owned document over the SDK.
 - **One row of controls** (`src/chrome/toolbar/`): Undo, Redo and More. Find and Duplicate
   file have a slot each, `useFindFeature` and `useDuplicateFeature`. A slot that returns
   null shows nothing; `feature.ts` says what one can add.
+- **"Duplicate file…" never writes a file itself** (`src/chrome/duplicate/copyPort.ts`). The
+  host creates the copy in one step, or refuses, and opens it only while the original is still
+  the open file. It gets the bytes that a save would write at the moment of *Create copy*. A
+  reply that is lost is not a failure, so nothing here tries again by itself. *Open copy* first
+  waits until the original is saved. A host that cannot do this leaves the entry disabled, with
+  the reason.
 - **Searching never moves the selection.** Replacing one match does, to the end of what it
   inserted, and closing Find then puts it back. `Finder` (`src/editor/search/finder.ts`)
   has the query and the scan; the editor state has the matches, the current one and the way
@@ -108,8 +114,9 @@ selection, the working-tree resolver, and the naming and states of "Duplicate fi
 (`copyName.ts`, `duplicate.ts`). The React surface has jsdom smoke tests
 (`src/App.test.tsx`).
 
-`src/chrome/duplicate/DuplicateDialog.tsx` is not connected to the app yet (IR-236). It
-gets its host as a `CopyPort`; `src/test/fakeCopyHost.ts` is one to test against.
+`src/App.duplicate.test.tsx` runs "Duplicate file…" in the whole app, over the SDK's own
+functions. `src/test/siblingHost.ts` answers their messages by the rules of the real host. The
+dialog by itself has `src/test/fakeCopyHost.ts`.
 
 ```sh
 npm install

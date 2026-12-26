@@ -33,6 +33,7 @@ vi.mock('@immediately-run/sdk', () => ({
   useMounts: () => host.mounts,
   getMounts: () => host.mounts,
   getAppMountPath: () => '/app',
+  prepareSibling: () => Promise.reject(new Error('no host')),
   onFsChange: (l: (c: { paths: string[]; epoch: number }) => void) => {
     host.fsListeners.add(l);
     return () => host.fsListeners.delete(l);

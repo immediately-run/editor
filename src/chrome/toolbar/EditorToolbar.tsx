@@ -8,6 +8,7 @@ import { baseName } from '../../core/baseName';
 import { sameDocument, type DocumentIdentity } from '../../core/documentIdentity';
 import { historyRefusal, shortcut } from '../../core/toolbar';
 import type { DocumentCommands } from '../../editor/documentCommands';
+import type { OpenFile } from '../duplicate/copyPort';
 import { useDuplicateFeature } from '../duplicate/useDuplicateFeature';
 import { useFindFeature } from '../find/useFindFeature';
 import type { MenuEntry, ToolbarHost } from './feature';
@@ -28,11 +29,12 @@ const HISTORY = {
 export interface EditorToolbarProps {
   commands: DocumentCommands;
   path: string;
+  file: OpenFile;
   /** What is said above the toolbar, for a pane that is too low for that. */
   notice?: Notice | null;
 }
 
-export function EditorToolbar({ commands, path, notice = null }: EditorToolbarProps) {
+export function EditorToolbar({ commands, path, file, notice = null }: EditorToolbarProps) {
   const snapshot = useSyncExternalStore(commands.subscribe, commands.getSnapshot);
   const { announce, region } = useLiveStatus();
   const more = useRef<HTMLButtonElement>(null);
@@ -62,6 +64,7 @@ export function EditorToolbar({ commands, path, notice = null }: EditorToolbarPr
     commands,
     snapshot,
     path,
+    file,
     announce,
     history: [history.undo, history.redo],
     notice: folded.button,

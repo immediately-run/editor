@@ -2,9 +2,9 @@
 
 import type { DocumentAccess } from './documentIdentity';
 
-/** Why the text cannot be changed now, for a control's tooltip and for a screen reader, or
+/** Why the text cannot be changed, or its file duplicated, now, for a control's tooltip and for a screen reader, or
  *  `null` if it can. */
-export function accessRefusal(verb: 'undo' | 'redo' | 'replace', access: DocumentAccess): string | null {
+export function accessRefusal(verb: 'undo' | 'redo' | 'replace' | 'duplicate', access: DocumentAccess): string | null {
   switch (access) {
     case 'read-only':
       return `Can’t ${verb}: this file is read-only`;

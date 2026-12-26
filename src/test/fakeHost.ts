@@ -44,6 +44,10 @@ export const sdk = {
     host.fsListeners.add(listener);
     return () => host.fsListeners.delete(listener);
   },
+  /** A host that has no Duplicate. `siblingHost.ts` is one that does. */
+  prepareSibling: async () => {
+    throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
+  },
 };
 export const mountFs = {
   fsAvailable: () => true,
@@ -57,5 +61,7 @@ export const mountFs = {
     if (host.writeError) throw host.writeError;
     host.files.set(path, text);
   },
+  listNames: async (folder: string) =>
+    [...host.files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1)),
   exists: async (path: string) => host.files.has(path),
 };

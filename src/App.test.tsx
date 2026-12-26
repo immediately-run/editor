@@ -62,6 +62,7 @@ vi.mock("@immediately-run/sdk", () => ({
   getAppMountPath: () => "/app",
   setActiveFile: vi.fn(() => Promise.resolve()),
   closeFile: vi.fn(() => Promise.resolve()),
+  prepareSibling: () => Promise.reject(new Error("no host")),
   // The fs-change subscription captures its listener; a test emits a batch by
   // calling every captured listener (see the R3-804 re-read case).
   onFsChange: vi.fn((listener: (c: { paths: string[]; epoch: number }) => void) => {

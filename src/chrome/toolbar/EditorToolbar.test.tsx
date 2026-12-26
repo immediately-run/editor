@@ -23,6 +23,7 @@ vi.mock('../find/useFindFeature', () => ({
 }));
 vi.mock('../duplicate/useDuplicateFeature', () => ({ useDuplicateFeature: () => slots.duplicate }));
 
+const file = { snapshot: () => null, save: async () => ({ status: 'stale' as const }) };
 const doc = (generation: number): DocumentIdentity => ({ epoch: 1, mount: 'one', path: '/posts/a.md', generation });
 
 function open(first: { access?: DocumentAccess } = {}) {
@@ -30,7 +31,7 @@ function open(first: { access?: DocumentAccess } = {}) {
   let props = { access: 'edit' as DocumentAccess, identity: doc(1), ...first };
   const ui = () => (
     <StrictMode>
-      <EditorToolbar commands={commands} path={props.identity.path} />
+      <EditorToolbar commands={commands} path={props.identity.path} file={file} />
       <CodeMirrorView
         path={props.identity.path}
         doc="one two"
